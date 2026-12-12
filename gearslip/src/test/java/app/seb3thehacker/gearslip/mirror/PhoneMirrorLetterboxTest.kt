@@ -38,6 +38,17 @@ class PhoneMirrorLetterboxTest {
     }
 
     @Test
+    fun `a second finger on the bars is held at the screen's edge`() {
+        // Above the landscape picture, which starts at y=129: pinned to the top row, x kept.
+        val (px, py) = PhoneMirror.letterbox(1920, 1080, 3840f, 1644f, 960f, 40f, clamp = true)!!
+        assertEquals(1920f, px, 0.01f)
+        assertEquals(0f, py, 0.01f)
+        // Below it: the bottom row.
+        val (_, bottom) = PhoneMirror.letterbox(1920, 1080, 3840f, 1644f, 960f, 1070f, clamp = true)!!
+        assertEquals(1643f, bottom, 0.01f)
+    }
+
+    @Test
     fun `nothing maps before the mirror has a frame`() {
         assertNull(PhoneMirror.letterbox(0, 0, 3840f, 1644f, 10f, 10f))
     }

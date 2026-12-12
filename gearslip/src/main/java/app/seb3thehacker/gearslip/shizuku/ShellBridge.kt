@@ -73,6 +73,9 @@ object ShellBridge {
         }
     }
 
+    /** The shell service is up, so [now] will reach it. */
+    val connected: Boolean get() = shell != null
+
     /** For touches: dropped rather than queued when the service isn't up, since a late touch is worse than none. */
     fun now(call: (IShellService) -> Unit) {
         val service = shell ?: return

@@ -254,7 +254,12 @@ class GearslipActivity : ComponentActivity(), Projection {
 
         PhoneMirror.onStartRequested = { runOnUiThread { requestCapture() } }
         PhoneMirror.onTokenReady = { token -> runOnUiThread { showMirror(token) } }
-        PhoneMirror.onEnded = { runOnUiThread { showCarUi() } }
+        PhoneMirror.onEnded = {
+            runOnUiThread {
+                mirrorShellTouch.stop()
+                showCarUi()
+            }
+        }
         CarAudio.appContext = applicationContext
         CarAudio.onConsentRequested = { runOnUiThread { requestAudioCapture() } }
 
@@ -315,6 +320,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         CarAudio.onConsentRequested = null
         CarAudio.release()
         PhoneMirror.requestStop()
+        mirrorShellTouch.stop()
         closeAccessory("Gearslip's screen on the phone closed")
         if (app.seb3thehacker.gearslip.applecar.AppleCarLink.projection === this) {
             app.seb3thehacker.gearslip.applecar.AppleCarLink.projection = null
@@ -383,8 +389,16 @@ class GearslipActivity : ComponentActivity(), Projection {
         screenProjector?.stop()
         screenProjector = null
         PhoneMirror.begin(token, target, frameWidth, frameHeight, frameDensity)
-        if (PhoneMirror.active.value) PhoneMirror.launchPending(this) else showCarUi()
+        if (PhoneMirror.active.value) {
+            mirrorShellTouch.start(this)
+            PhoneMirror.launchPending(this)
+        } else {
+            showCarUi()
+        }
     }
+
+    /** Every finger onto the mirrored phone, when Shizuku is there to inject them. */
+    private val mirrorShellTouch = app.seb3thehacker.gearslip.mirror.MirrorShellTouch()
 
     private fun showCarUi() {
         val target = surface ?: return
@@ -750,9 +764,15 @@ class GearslipActivity : ComponentActivity(), Projection {
         touchDrainPosted.set(false)
         while (true) {
             val touch = pendingTouches.poll() ?: break
-            // Mirroring drives one phone touch at a time, so it follows the first finger only.
-            if (PhoneMirror.active.value) touch.points.firstOrNull()?.let { relayTouch(touch.action, it.x, it.y) }
-            else screenProjector?.dispatchTouch(touch.action, touch.actionIndex, touch.points, touch.eventTime)
+            if (PhoneMirror.active.value) {
+                // Every finger through Shizuku when it's there; the accessibility relay replays
+                // one touch at a time, so without it the mirror follows the first finger only.
+                if (!mirrorShellTouch.handle(this, touch.action, touch.actionIndex, touch.points)) {
+                    touch.points.firstOrNull()?.let { relayTouch(touch.action, it.x, it.y) }
+                }
+            } else {
+                screenProjector?.dispatchTouch(touch.action, touch.actionIndex, touch.points, touch.eventTime)
+            }
         }
     }
 

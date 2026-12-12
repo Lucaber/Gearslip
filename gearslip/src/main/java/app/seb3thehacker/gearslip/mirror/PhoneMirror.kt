@@ -154,7 +154,8 @@ object PhoneMirror {
 
     /**
      * [x], [y] in a [frameWidth] x [frameHeight] frame that shows a [phoneWidth] x [phoneHeight]
-     * screen fitted inside it and centred, as a point on that screen; null on the padding.
+     * screen fitted inside it and centred, as a point on that screen; null on the padding, or with
+     * [clamp] the nearest point on the screen's edge instead.
      */
     internal fun letterbox(
         frameWidth: Int,
@@ -163,6 +164,7 @@ object PhoneMirror {
         phoneHeight: Float,
         x: Float,
         y: Float,
+        clamp: Boolean = false,
     ): Pair<Float, Float>? {
         if (frameWidth <= 0 || frameHeight <= 0 || phoneWidth <= 0f || phoneHeight <= 0f) return null
         val scale = minOf(frameWidth / phoneWidth, frameHeight / phoneHeight)
@@ -171,7 +173,11 @@ object PhoneMirror {
 
         val px = (x - offsetX) / scale
         val py = (y - offsetY) / scale
+        if (clamp) return px.coerceIn(0f, phoneWidth - 1f) to py.coerceIn(0f, phoneHeight - 1f)
         if (px < 0f || py < 0f || px > phoneWidth || py > phoneHeight) return null
         return px to py
     }
+
+    /** [frameWidth] and [frameHeight] of the running mirror, for [letterbox] from elsewhere. */
+    internal val frameSize: Pair<Int, Int> get() = frameWidth to frameHeight
 }
