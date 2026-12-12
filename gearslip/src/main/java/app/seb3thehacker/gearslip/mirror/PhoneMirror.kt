@@ -1,12 +1,13 @@
 package app.seb3thehacker.gearslip.mirror
 
 import android.content.Context
+import android.graphics.Point
 import android.graphics.PointF
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
+import android.view.Display
 import android.view.Surface
-import android.view.WindowManager
 import app.seb3thehacker.gearslip.GearslipLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -121,26 +122,47 @@ object PhoneMirror {
      *
      * Mirroring letterboxes: the phone's display is scaled to fit the car frame with its
      * aspect kept, so the live content occupies a centred sub-rectangle and everything outside
-     * it is padding that no window can receive. Metrics are read per call rather than cached
+     * it is padding that no window can receive. The size is read per call rather than cached
      * because rotating the phone changes the shape of the mirror underneath us.
+     *
+     * The size comes from the display itself, not from Gearslip's own window. While mirroring,
+     * Gearslip's activity sits in the background and stops getting configuration changes, so
+     * its window kept the portrait size after the phone turned to landscape: every tap landed
+     * outside a narrow portrait column, counted as a tap on the padding, and ended the mirror
+     * instead of reaching the app.
      *
      * Returns null for a touch that landed on the padding.
      */
     fun mapToPhone(context: Context, x: Float, y: Float): PointF? {
-        if (frameWidth == 0 || frameHeight == 0) return null
-        val bounds = context.getSystemService(WindowManager::class.java)
-            ?.currentWindowMetrics?.bounds ?: return null
-        val phoneW = bounds.width().toFloat()
-        val phoneH = bounds.height().toFloat()
-        if (phoneW <= 0f || phoneH <= 0f) return null
+        val display = context.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
+        val size = Point()
+        @Suppress("DEPRECATION") // the live size in the current rotation, which is what the mirror copies
+        display.getRealSize(size)
+        val (px, py) = letterbox(frameWidth, frameHeight, size.x.toFloat(), size.y.toFloat(), x, y) ?: return null
+        return PointF(px, py)
+    }
 
-        val scale = minOf(frameWidth / phoneW, frameHeight / phoneH)
-        val offsetX = (frameWidth - phoneW * scale) / 2f
-        val offsetY = (frameHeight - phoneH * scale) / 2f
+    /**
+     * [x], [y] in a [frameWidth] x [frameHeight] frame that shows a [phoneWidth] x [phoneHeight]
+     * screen fitted inside it and centred, as a point on that screen; null on the padding.
+     */
+    internal fun letterbox(
+        frameWidth: Int,
+        frameHeight: Int,
+        phoneWidth: Float,
+        phoneHeight: Float,
+        x: Float,
+        y: Float,
+    ): Pair<Float, Float>? {
+        if (frameWidth <= 0 || frameHeight <= 0 || phoneWidth <= 0f || phoneHeight <= 0f) return null
+        val scale = minOf(frameWidth / phoneWidth, frameHeight / phoneHeight)
+        val offsetX = (frameWidth - phoneWidth * scale) / 2f
+        val offsetY = (frameHeight - phoneHeight * scale) / 2f
 
         val px = (x - offsetX) / scale
         val py = (y - offsetY) / scale
-        if (px < 0f || py < 0f || px > phoneW || py > phoneH) return null
-        return PointF(px, py)
+        if (px < 0f || py < 0f || px > phoneWidth || py > phoneHeight) return null
+        return px to py
     }
 }
