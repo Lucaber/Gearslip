@@ -28,8 +28,9 @@ interface IShellService {
 
     void releaseDisplay(int displayId) = 7;
 
-    // Records everything the phone plays, as adb can, and hands back the read end of a pipe of
-    // 16-bit PCM. Null when the recording can't start.
+    // Records what the phone plays but ringtones, alarms, calls, navigation voice and
+    // notification sounds, as Android Auto does, at full level whatever the phone's volume, and
+    // hands back the read end of a pipe of 16-bit PCM. Null when the recording can't start.
     ParcelFileDescriptor startAudio(int sampleRate, int channels) = 8;
 
     void stopAudio() = 9;
@@ -45,4 +46,13 @@ interface IShellService {
 
     // Why the last startGuidance returned null, or null when it didn't.
     String guidanceError() = 13;
+
+    // Takes notification and system sounds off the phone's speaker, for the car's directions
+    // channel, and hands back the read end of a pipe of them as 16-bit PCM. Null when it can't.
+    ParcelFileDescriptor startAlerts(int sampleRate, int channels) = 14;
+
+    void stopAlerts() = 15;
+
+    // Why the last startAlerts returned null, or null when it didn't.
+    String alertsError() = 16;
 }

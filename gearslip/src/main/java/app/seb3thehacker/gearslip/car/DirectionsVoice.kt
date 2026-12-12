@@ -125,7 +125,7 @@ object DirectionsVoice {
         if (this.link !== link) return
         this.link = null
         running = false
-        voiceOn = false
+        voiceFrom = null
     }
 
     /** The directions sink's rate and channels, for recording the map app's voice to fit it. */
@@ -137,22 +137,38 @@ object DirectionsVoice {
      * stay quiet: the two would say every turn twice.
      */
     @Volatile private var appVoiceHeard = false
-    /** The map app's voice is on its way to the car now, in a stream of its own. */
-    private var voiceOn = false
+
+    /** Sound the shell takes off the phone's speaker for the directions channel. */
+    enum class Source {
+        /** The map app's own voice. Hearing it keeps Gearslip's spoken turns quiet. */
+        MAP,
+
+        /** A notification or system sound. It gives way to any turn being spoken. */
+        ALERT,
+    }
+
+    /** What the directions stream is carrying now, or null when it's closed. */
+    private var voiceFrom: Source? = null
     private var lastVoiceAt = 0L
 
+    /** Gearslip is speaking a turn on the directions channel itself. */
+    @Volatile private var ownTurn = false
+
     /**
-     * A piece of the map app's own voice, as the phone played it. Sound opens the directions
-     * stream, asking the car for its speakers when the music isn't Gearslip's, as a spoken turn
-     * does; a moment of silence closes it again, so the car's music comes back to full volume.
-     * Called on the thread reading the voice, in the sink's own format.
+     * A piece of sound from [source], as the phone played it. Sound opens the directions stream,
+     * asking the car for its speakers when the music isn't Gearslip's, as a spoken turn does; a
+     * moment of silence closes it again, so the car's music comes back to full volume. One source
+     * at a time: the map app's voice takes the stream from a notification, and a notification is
+     * dropped while a turn is being spoken. Called on the thread reading the source, in the
+     * sink's own format.
      */
-    fun appVoice(buffer: ByteArray, n: Int): Unit = synchronized(voiceLock) {
+    fun appVoice(source: Source, buffer: ByteArray, n: Int): Unit = synchronized(voiceLock) {
         val sink = link ?: return
-        if (!CarSettings.speakDirections.value) return
+        if (source == Source.MAP && !CarSettings.speakDirections.value) return
         // The Nissan that drops the link over a directions stream (see speakOverMusic) keeps
         // Gearslip's own turns, which can ride in the music.
         if (CarSettings.directionsOverMusic.value) return
+        if (source == Source.ALERT && ownTurn) return
         var peak = 0
         var i = 0
         while (i + 1 < n) {
@@ -161,44 +177,52 @@ object DirectionsVoice {
             i += 2
         }
         val now = SystemClock.elapsedRealtime()
-        if (peak > VOICE_FLOOR) lastVoiceAt = now
-        if (!voiceOn) {
-            if (peak <= VOICE_FLOOR) return
-            voiceOn = true
-            if (!appVoiceHeard) {
-                appVoiceHeard = true
-                GearslipLog.i("guidance: the map app speaks its own directions - Gearslip's spoken turns stay quiet this drive")
+        val from = voiceFrom
+        if (from != source) {
+            // Silence, or a notification while the map app speaks: nothing to pass on.
+            if (peak <= VOICE_FLOOR || from == Source.MAP) return
+            voiceFrom = source
+            lastVoiceAt = now
+            if (source == Source.MAP) {
+                if (!appVoiceHeard) {
+                    appVoiceHeard = true
+                    GearslipLog.i("guidance: the map app speaks its own directions - Gearslip's spoken turns stay quiet this drive")
+                }
+                latest++ // a spoken turn still waiting would only repeat it
             }
-            latest++ // a spoken turn still waiting would only repeat it
-            GearslipLog.i("guidance: passing on the map app's voice")
-            if (!musicIsOurs()) sink.askForSpeakers()
-            sink.start()
+            GearslipLog.i(if (source == Source.MAP) "guidance: passing on the map app's voice" else "guidance: passing on a notification sound")
+            if (from == null) {
+                if (!musicIsOurs()) sink.askForSpeakers()
+                sink.start()
+            }
         }
+        if (peak > VOICE_FLOOR) lastVoiceAt = now
         sink.write(buffer.copyOf(n), n)
         if (now - lastVoiceAt > VOICE_TAIL_MS) endVoice(sink)
     }
 
-    /** The map app's voice stopped coming altogether: close a stream it left open. */
-    fun appVoiceEnded(): Unit = synchronized(voiceLock) {
-        if (!voiceOn) return
-        link?.let(::endVoice) ?: run { voiceOn = false }
+    /** [source] stopped coming altogether: close a stream it left open. */
+    fun appVoiceEnded(source: Source): Unit = synchronized(voiceLock) {
+        if (voiceFrom != source) return
+        link?.let(::endVoice) ?: run { voiceFrom = null }
     }
 
     /** From the watch loop: a recording that stops sending in silence still closes the stream. */
     private fun closeQuietVoice(): Unit = synchronized(voiceLock) {
-        if (voiceOn && SystemClock.elapsedRealtime() - lastVoiceAt > VOICE_TAIL_MS + TICK_MS) {
-            link?.let(::endVoice) ?: run { voiceOn = false }
+        if (voiceFrom != null && SystemClock.elapsedRealtime() - lastVoiceAt > VOICE_TAIL_MS + TICK_MS) {
+            link?.let(::endVoice) ?: run { voiceFrom = null }
         }
     }
 
     private val voiceLock = Object()
 
     private fun endVoice(sink: AudioLink) {
-        voiceOn = false
+        val from = voiceFrom
+        voiceFrom = null
         sink.stop()
         val turn = ++spoken
         speaker.schedule({ if (turn == spoken) sink.handBackSpeakers() }, HOLD_MS, TimeUnit.MILLISECONDS)
-        GearslipLog.i("guidance: the map app finished speaking")
+        GearslipLog.i(if (from == Source.ALERT) "guidance: the notification sound ended" else "guidance: the map app finished speaking")
     }
 
     /** Why the last turn wasn't spoken, so the log says it once rather than every tick. */
@@ -545,7 +569,14 @@ object DirectionsVoice {
         val chunk = sink.sampleRate / 50 * frame
         val chunkMs = 20L
         val padded = pcm + ByteArray(sink.sampleRate / 5 * frame) // 200 ms tail so the last word isn't clipped
-        if (startAndStop) sink.start()
+        if (startAndStop) {
+            // A notification sound playing now gives the stream up to the turn.
+            synchronized(voiceLock) {
+                ownTurn = true
+                if (voiceFrom == Source.ALERT) voiceFrom = null
+            }
+            sink.start()
+        }
         try {
             val began = System.currentTimeMillis()
             var offset = 0
@@ -562,7 +593,10 @@ object DirectionsVoice {
             Thread.sleep(LEAD_MS)
             sink.awaitPlayed(DRAIN_MS)
         } finally {
-            if (startAndStop) sink.stop()
+            if (startAndStop) {
+                sink.stop()
+                ownTurn = false
+            }
         }
     }
 

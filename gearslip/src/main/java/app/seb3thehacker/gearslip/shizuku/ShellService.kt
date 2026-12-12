@@ -41,11 +41,10 @@ class ShellService() : IShellService.Stub() {
 
     private val displays = mutableMapOf<Int, VirtualDisplay>()
 
-    @Volatile private var record: AudioRecord? = null
-
     override fun destroy() {
         stopAudio()
         stopGuidance()
+        stopAlerts()
         displays.values.forEach { runCatching { it.release() } }
         exitProcess(0)
     }
@@ -103,37 +102,115 @@ class ShellService() : IShellService.Stub() {
     }
 
     /**
-     * The phone's whole output, through the "remote submix" source that only the shell and the
-     * system may record, the way scrcpy captures sound. Android stops playing it on the phone
-     * while it's recorded, as it does for Android Auto. Unlike playback capture, no app can opt
-     * out of it, so music from Spotify reaches the car too.
+     * The phone's sound for the car's music channel, taken the way Android Auto takes it: an audio
+     * policy whose mix matches [CAR_USAGES] and loops it back to be recorded instead of played.
+     * Android gives a mix like that unit gain, so the car gets it at full level whatever the
+     * phone's volume is, and the car's own knob sets how loud it plays. Unlike playback capture,
+     * no app can opt out of it, so music from Spotify reaches the car too. Ringtones, alarms and
+     * calls stay with the phone.
      */
-    @SuppressLint("MissingPermission", "WrongConstant")
-    override fun startAudio(sampleRate: Int, channels: Int): ParcelFileDescriptor? {
-        stopAudio()
-        audioError = null
-        val base = context ?: return null.also { audioError = "the shell service has no context" }
-        return runCatching {
-            val mask = if (channels == 1) AudioFormat.CHANNEL_IN_MONO else AudioFormat.CHANNEL_IN_STEREO
-            val format = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate)
-                .setChannelMask(mask)
-                .build()
-            val chunk = sampleRate / 50 * channels * 2
-            val minimum = AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
-            val r = ownIdentity {
-                AudioRecord.Builder()
-                    // Recorded as the shell, whose uid holds the right to record the phone's output.
-                    .setContext(ShellContext(base))
-                    .setAudioSource(REMOTE_SUBMIX)
-                    .setAudioFormat(format)
-                    .setBufferSizeInBytes(maxOf(minimum, chunk * 8))
+    private val audioLoop = Loop("audio", CAR_USAGES)
+
+    override fun startAudio(sampleRate: Int, channels: Int): ParcelFileDescriptor? = audioLoop.start(sampleRate, channels)
+
+    override fun stopAudio() = audioLoop.stop()
+
+    override fun audioError(): String? = audioLoop.error
+
+    /**
+     * Starts [r], or releases it and throws. A recorder that builds can still fail to start: it
+     * then stays stopped rather than throwing, so the state is checked after.
+     */
+    private fun started(r: AudioRecord): AudioRecord = try {
+        check(r.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord didn't initialize" }
+        ownIdentity { r.startRecording() }
+        check(r.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "AudioRecord didn't start recording" }
+        r
+    } catch (t: Throwable) {
+        r.release()
+        throw t
+    }
+
+    /**
+     * Navigation voice on its own, the way Android Auto takes it: an audio policy whose one mix
+     * matches the navigation-guidance usage and loops it back to be recorded instead of played.
+     * Matching sound leaves the phone's speaker while the policy is registered; anything else
+     * plays as before.
+     */
+    private val guidanceLoop = Loop("guidance", intArrayOf(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE))
+
+    /**
+     * Notification and system sounds on their own, for the car's directions channel: there the
+     * car turns the music down under them and plays them at its own directions volume. In the
+     * music they'd come at full level, much louder than any song.
+     */
+    private val alertsLoop = Loop("alerts", ALERT_USAGES)
+
+    override fun startGuidance(sampleRate: Int, channels: Int): ParcelFileDescriptor? = guidanceLoop.start(sampleRate, channels)
+
+    override fun stopGuidance() = guidanceLoop.stop()
+
+    override fun guidanceError(): String? = guidanceLoop.error
+
+    override fun startAlerts(sampleRate: Int, channels: Int): ParcelFileDescriptor? = alertsLoop.start(sampleRate, channels)
+
+    override fun stopAlerts() = alertsLoop.stop()
+
+    override fun alertsError(): String? = alertsLoop.error
+
+    /** A loop-back recording of [usages] through an audio policy of its own, piped to the app. */
+    private inner class Loop(private val name: String, private val usages: IntArray) {
+        @Volatile private var record: AudioRecord? = null
+        @Volatile private var policy: Any? = null
+        /** Why the last [start] returned null, or null when it didn't. */
+        @Volatile var error: String? = null
+            private set
+
+        @SuppressLint("MissingPermission", "WrongConstant")
+        fun start(sampleRate: Int, channels: Int): ParcelFileDescriptor? {
+            stop()
+            error = null
+            val base = context ?: return null.also { error = "the shell service has no context" }
+            return runCatching {
+                val shell = ShellContext(base)
+                val mask = if (channels == 1) AudioFormat.CHANNEL_IN_MONO else AudioFormat.CHANNEL_IN_STEREO
+                val format = AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(mask)
                     .build()
+                val loop = registerLoopback(shell, usages, format)
+                policy = loop.policy
+                val chunk = sampleRate / 50 * channels * 2
+                val buffer = maxOf(AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT), chunk * 8)
+                val r = started(ownIdentity { loopbackRecord(shell, loop, format, buffer) })
+                record = r
+                pipe(r, chunk)
+            }.getOrElse {
+                // A reflected call's own failure, not the wrapper reflection puts around it.
+                val cause = (it as? java.lang.reflect.InvocationTargetException)?.targetException ?: it
+                System.err.println("gearslip shell: starting $name failed: $cause")
+                error = cause.toString()
+                stop()
+                null
             }
-            check(r.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord didn't initialize" }
-            ownIdentity { r.startRecording() }
-            record = r
+        }
+
+        fun stop() {
+            record?.let { r ->
+                record = null
+                runCatching { r.stop() }
+                r.release()
+            }
+            policy?.let {
+                policy = null
+                // Unregistered, the sound plays on the phone again.
+                unregisterPolicy(it)
+            }
+        }
+
+        /** Copies [r] into a pipe on a thread of its own for as long as it's the one recording. */
+        private fun pipe(r: AudioRecord, chunk: Int): ParcelFileDescriptor {
             val (read, write) = ParcelFileDescriptor.createPipe()
             Thread({
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -147,130 +224,68 @@ class ShellService() : IShellService.Stub() {
                         }
                     }
                 }
-                if (record === r) stopAudio()
-            }, "gearslip-shell-audio").apply { isDaemon = true; start() }
-            read
-        }.getOrElse {
-            System.err.println("gearslip shell: startAudio failed: $it")
-            // The app's log can't see the shell's stderr: keep the reason for it to ask.
-            audioError = it.toString()
-            stopAudio()
-            null
+                if (record === r) stop()
+            }, "gearslip-shell-$name").apply { isDaemon = true; start() }
+            return read
         }
     }
 
-    @Volatile private var audioError: String? = null
-
-    override fun audioError(): String? = audioError
-
-    override fun stopAudio() {
-        val r = record ?: return
-        record = null
-        runCatching { r.stop() }
-        r.release()
-    }
-
-    @Volatile private var guidance: AudioRecord? = null
-    @Volatile private var guidancePolicy: Any? = null
-    @Volatile private var guidanceError: String? = null
-
-    override fun guidanceError(): String? = guidanceError
+    /** A registered audio policy and its one loop-back mix. */
+    private class Loopback(val mixClass: Class<*>, val mix: Any, val policyClass: Class<*>, val policy: Any)
 
     /**
-     * Navigation voice on its own, the way Android Auto takes it: an audio policy whose one mix
-     * matches the navigation-guidance usage and loops it back to be recorded instead of played.
-     * Only a caller with MODIFY_AUDIO_ROUTING may register one, which the shell holds. Every
-     * class involved is a system API, so it's all reached by reflection. Matching sound leaves
-     * the phone's speaker while the policy is registered; anything else plays as before.
+     * Registers an audio policy with one mix that takes sound of any of [usages] off the phone's
+     * output and loops it back to be recorded. Only a caller with MODIFY_AUDIO_ROUTING may, which
+     * the shell holds. Every class involved is a system API, so it's all reached by reflection.
      */
-    @SuppressLint("MissingPermission", "PrivateApi", "WrongConstant")
-    override fun startGuidance(sampleRate: Int, channels: Int): ParcelFileDescriptor? {
-        stopGuidance()
-        guidanceError = null
-        val base = context ?: return null.also { guidanceError = "the shell service has no context" }
-        return runCatching {
-            val shell = ShellContext(base)
-            val mask = if (channels == 1) AudioFormat.CHANNEL_IN_MONO else AudioFormat.CHANNEL_IN_STEREO
-            val format = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate)
-                .setChannelMask(mask)
-                .build()
-            val navigation = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).build()
-
-            val ruleClass = Class.forName("android.media.audiopolicy.AudioMixingRule")
-            val ruleBuilderClass = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
-            val ruleBuilder = ruleBuilderClass.getConstructor().newInstance()
-            ruleBuilderClass.getMethod("addRule", AudioAttributes::class.java, Int::class.javaPrimitiveType)
-                .invoke(ruleBuilder, navigation, ruleClass.getField("RULE_MATCH_ATTRIBUTE_USAGE").getInt(null))
-            val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
-
-            val mixClass = Class.forName("android.media.audiopolicy.AudioMix")
-            val mixBuilderClass = Class.forName("android.media.audiopolicy.AudioMix\$Builder")
-            val mixBuilder = mixBuilderClass.getConstructor(ruleClass).newInstance(rule)
-            mixBuilderClass.getMethod("setFormat", AudioFormat::class.java).invoke(mixBuilder, format)
-            mixBuilderClass.getMethod("setRouteFlags", Int::class.javaPrimitiveType)
-                .invoke(mixBuilder, mixClass.getField("ROUTE_FLAG_LOOP_BACK").getInt(null))
-            val mix = mixBuilderClass.getMethod("build").invoke(mixBuilder)
-
-            val policyClass = Class.forName("android.media.audiopolicy.AudioPolicy")
-            val policyBuilderClass = Class.forName("android.media.audiopolicy.AudioPolicy\$Builder")
-            val policyBuilder = policyBuilderClass.getConstructor(Context::class.java).newInstance(shell)
-            policyBuilderClass.getMethod("addMix", mixClass).invoke(policyBuilder, mix)
-            val policy = policyBuilderClass.getMethod("build").invoke(policyBuilder)
-
-            val audio = shell.getSystemService(AudioManager::class.java)
-            val result = AudioManager::class.java.getMethod("registerAudioPolicy", policyClass).invoke(audio, policy) as Int
-            check(result == 0) { "registerAudioPolicy returned $result" }
-            guidancePolicy = policy
-
-            val r = ownIdentity { guidanceRecord(shell, mixClass, mix, policyClass, policy, format, sampleRate, mask) }
-            check(r.state == AudioRecord.STATE_INITIALIZED) { "the navigation AudioRecord didn't initialize" }
-            ownIdentity { r.startRecording() }
-            guidance = r
-            val chunk = sampleRate / 50 * channels * 2
-            val (read, write) = ParcelFileDescriptor.createPipe()
-            Thread({
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-                val buffer = ByteArray(chunk)
-                ParcelFileDescriptor.AutoCloseOutputStream(write).use { out ->
-                    runCatching {
-                        while (guidance === r) {
-                            val n = r.read(buffer, 0, buffer.size)
-                            if (n < 0) break
-                            if (n > 0) out.write(buffer, 0, n)
-                        }
-                    }
-                }
-                if (guidance === r) stopGuidance()
-            }, "gearslip-shell-guidance").apply { isDaemon = true; start() }
-            read
-        }.getOrElse {
-            val cause = (it as? java.lang.reflect.InvocationTargetException)?.targetException ?: it
-            System.err.println("gearslip shell: startGuidance failed: $cause")
-            guidanceError = cause.toString()
-            stopGuidance()
-            null
+    @SuppressLint("PrivateApi")
+    private fun registerLoopback(shell: Context, usages: IntArray, format: AudioFormat): Loopback {
+        val ruleClass = Class.forName("android.media.audiopolicy.AudioMixingRule")
+        val ruleBuilderClass = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
+        val ruleBuilder = ruleBuilderClass.getConstructor().newInstance()
+        val addRule = ruleBuilderClass.getMethod("addRule", AudioAttributes::class.java, Int::class.javaPrimitiveType)
+        val matchUsage = ruleClass.getField("RULE_MATCH_ATTRIBUTE_USAGE").getInt(null)
+        for (usage in usages) {
+            addRule.invoke(ruleBuilder, AudioAttributes.Builder().setUsage(usage).build(), matchUsage)
         }
+        val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
+
+        val mixClass = Class.forName("android.media.audiopolicy.AudioMix")
+        val mixBuilderClass = Class.forName("android.media.audiopolicy.AudioMix\$Builder")
+        val mixBuilder = mixBuilderClass.getConstructor(ruleClass).newInstance(rule)
+        mixBuilderClass.getMethod("setFormat", AudioFormat::class.java).invoke(mixBuilder, format)
+        mixBuilderClass.getMethod("setRouteFlags", Int::class.javaPrimitiveType)
+            .invoke(mixBuilder, mixClass.getField("ROUTE_FLAG_LOOP_BACK").getInt(null))
+        val mix = mixBuilderClass.getMethod("build").invoke(mixBuilder)!!
+
+        val policyClass = Class.forName("android.media.audiopolicy.AudioPolicy")
+        val policyBuilderClass = Class.forName("android.media.audiopolicy.AudioPolicy\$Builder")
+        val policyBuilder = policyBuilderClass.getConstructor(Context::class.java).newInstance(shell)
+        policyBuilderClass.getMethod("addMix", mixClass).invoke(policyBuilder, mix)
+        val policy = policyBuilderClass.getMethod("build").invoke(policyBuilder)!!
+
+        val audio = shell.getSystemService(AudioManager::class.java)
+        val result = AudioManager::class.java.getMethod("registerAudioPolicy", policyClass).invoke(audio, policy) as Int
+        check(result == 0) { "registerAudioPolicy returned $result" }
+        return Loopback(mixClass, mix, policyClass, policy)
+    }
+
+    private fun unregisterPolicy(policy: Any?) {
+        policy ?: return
+        runCatching {
+            val audio = (context ?: return@runCatching).getSystemService(AudioManager::class.java)
+            AudioManager::class.java.getMethod("unregisterAudioPolicy", policy.javaClass).invoke(audio, policy)
+        }.onFailure { System.err.println("gearslip shell: unregisterAudioPolicy failed: $it") }
     }
 
     /**
-     * The recorder for the mix, made the way AudioPolicy.createAudioRecordSink makes it, but with
-     * the shell's own context, as the music recorder needs (an app_process has no application for
-     * the default attribution). Falls back to createAudioRecordSink if a hidden method is missing.
+     * The recorder for a loop-back mix, made the way AudioPolicy.createAudioRecordSink makes it,
+     * but with the shell's own context (an app_process has no application for the default
+     * attribution). Falls back to createAudioRecordSink if a hidden method is missing.
      */
     @SuppressLint("MissingPermission", "WrongConstant")
-    private fun guidanceRecord(
-        shell: Context,
-        mixClass: Class<*>,
-        mix: Any?,
-        policyClass: Class<*>,
-        policy: Any?,
-        format: AudioFormat,
-        sampleRate: Int,
-        mask: Int,
-    ): AudioRecord = runCatching {
-        val address = mixClass.getMethod("getRegistration").invoke(mix) as String
+    private fun loopbackRecord(shell: Context, loop: Loopback, format: AudioFormat, bufferBytes: Int): AudioRecord = runCatching {
+        val address = loop.mixClass.getMethod("getRegistration").invoke(loop.mix) as String
         val attributes = AudioAttributes.Builder()
         AudioAttributes.Builder::class.java.getMethod("setInternalCapturePreset", Int::class.javaPrimitiveType)
             .invoke(attributes, REMOTE_SUBMIX)
@@ -280,29 +295,13 @@ class ShellService() : IShellService.Stub() {
         val builder = AudioRecord.Builder()
             .setContext(shell)
             .setAudioFormat(format)
-            .setBufferSizeInBytes(AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT) * 2)
+            .setBufferSizeInBytes(bufferBytes)
         AudioRecord.Builder::class.java.getMethod("setAudioAttributes", AudioAttributes::class.java)
             .invoke(builder, attributes.build())
         builder.build()
     }.getOrElse {
-        System.err.println("gearslip shell: own navigation recorder failed ($it), using the policy's")
-        policyClass.getMethod("createAudioRecordSink", mixClass).invoke(policy, mix) as AudioRecord
-    }
-
-    override fun stopGuidance() {
-        guidance?.let { r ->
-            guidance = null
-            runCatching { r.stop() }
-            r.release()
-        }
-        guidancePolicy?.let { policy ->
-            guidancePolicy = null
-            // Unregistered, the navigation voice plays on the phone again.
-            runCatching {
-                val audio = (context ?: return@runCatching).getSystemService(AudioManager::class.java)
-                AudioManager::class.java.getMethod("unregisterAudioPolicy", policy.javaClass).invoke(audio, policy)
-            }.onFailure { System.err.println("gearslip shell: unregisterAudioPolicy failed: $it") }
-        }
+        System.err.println("gearslip shell: own loop-back recorder failed ($it), using the policy's")
+        loop.policyClass.getMethod("createAudioRecordSink", loop.mixClass).invoke(loop.policy, loop.mix) as AudioRecord
     }
 
     private fun inject(event: InputEvent, displayId: Int) {
@@ -359,6 +358,30 @@ class ShellService() : IShellService.Stub() {
 
         /** MediaRecorder.AudioSource.REMOTE_SUBMIX, a system-only source. */
         const val REMOTE_SUBMIX = 8
+
+        /**
+         * What goes into the music: everything an app may play but navigation voice and
+         * notification sounds, which have policies of their own for the directions channel,
+         * ringtones and alarms, which stay on the phone (the car rings over Bluetooth for a call
+         * already), and calls (VoIP and its ringback), which stay with the phone too.
+         */
+        val CAR_USAGES = intArrayOf(
+            AudioAttributes.USAGE_UNKNOWN,
+            AudioAttributes.USAGE_MEDIA,
+            AudioAttributes.USAGE_GAME,
+            AudioAttributes.USAGE_ASSISTANT,
+            AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY,
+        )
+
+        /**
+         * Notification and system sounds, for the directions channel. The deprecated notification
+         * usages are folded into USAGE_NOTIFICATION by Android, so that one rule covers them.
+         */
+        val ALERT_USAGES = intArrayOf(
+            AudioAttributes.USAGE_NOTIFICATION,
+            AudioAttributes.USAGE_NOTIFICATION_EVENT,
+            AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
+        )
 
         // DisplayManager's flags, several of them hidden: public, own content only, supports
         // touch, rotates with content, destroys its apps when released, trusted, its own display
