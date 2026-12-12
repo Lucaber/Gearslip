@@ -125,22 +125,31 @@ object PhoneMirror {
      * it is padding that no window can receive. The size is read per call rather than cached
      * because rotating the phone changes the shape of the mirror underneath us.
      *
-     * The size comes from the display itself, not from Gearslip's own window. While mirroring,
-     * Gearslip's activity sits in the background and stops getting configuration changes, so
-     * its window kept the portrait size after the phone turned to landscape: every tap landed
-     * outside a narrow portrait column, counted as a tap on the padding, and ended the mirror
-     * instead of reaching the app.
-     *
      * Returns null for a touch that landed on the padding.
      */
     fun mapToPhone(context: Context, x: Float, y: Float): PointF? {
-        val display = context.getSystemService(DisplayManager::class.java)
-            ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
-        val size = Point()
-        @Suppress("DEPRECATION") // the live size in the current rotation, which is what the mirror copies
-        display.getRealSize(size)
+        val size = phoneSize(context) ?: return null
         val (px, py) = letterbox(frameWidth, frameHeight, size.x.toFloat(), size.y.toFloat(), x, y) ?: return null
         return PointF(px, py)
+    }
+
+    /**
+     * The phone's screen as the mirror copies it: its size in the rotation it has right now.
+     *
+     * Read through the application, never through Gearslip's activity. While mirroring, the
+     * activity sits in the background and stops getting configuration changes, and both its
+     * window size and a Display reached through it (Display turns its sizes to its context's
+     * rotation) stayed portrait after the phone turned to landscape. Taps then landed beside a
+     * narrow portrait column and ended the mirror, or inside it and went off the bottom of the
+     * real screen. The application's configuration follows the phone as it turns.
+     */
+    fun phoneSize(context: Context): Point? {
+        val display = context.applicationContext.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
+        val size = Point()
+        @Suppress("DEPRECATION") // the size in the current rotation, which is what the mirror copies
+        display.getRealSize(size)
+        return size.takeIf { it.x > 0 && it.y > 0 }
     }
 
     /**

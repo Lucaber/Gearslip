@@ -400,6 +400,11 @@ class GearslipActivity : ComponentActivity(), Projection {
      */
     private fun relayTouch(action: Int, x: Float, y: Float) {
         val point = PhoneMirror.mapToPhone(this, x, y)
+        if (action != MotionEvent.ACTION_MOVE) {
+            val size = PhoneMirror.phoneSize(this)
+            val where = point?.let { "(${it.x.toInt()},${it.y.toInt()})" } ?: "the bars"
+            GearslipLog.i("mirror touch $action at (${x.toInt()},${y.toInt()}) -> $where on a ${size?.x}x${size?.y} phone, relay ${if (TouchRelayService.enabled) "on" else "off"}")
+        }
         if (point == null) {
             // The letterbox bars belong to no window, which makes them a safe way back: a tap
             // on the padding leaves the mirror and returns the car to Gearslip's own UI.
