@@ -323,6 +323,7 @@ class GearslipActivity : ComponentActivity(), Projection {
         CarAudio.release()
         PhoneMirror.requestStop()
         mirrorShellTouch.stop()
+        shutDownHeldCarServices()
         closeAccessory("Gearslip's screen on the phone closed")
         if (app.seb3thehacker.gearslip.applecar.AppleCarLink.projection === this) {
             app.seb3thehacker.gearslip.applecar.AppleCarLink.projection = null
@@ -388,6 +389,11 @@ class GearslipActivity : ComponentActivity(), Projection {
     /** A Surface has a single producer, so our own display must go before the mirror arrives. */
     private fun showMirror(token: MediaProjection) {
         val target = surface ?: return
+        // The car is still here: its music, map and calls carry on behind the mirror.
+        if (screenProjector != null) {
+            app.seb3thehacker.gearslip.car.CarServices.handingOver = true
+            carServicesHeldForMirror = true
+        }
         screenProjector?.stop()
         screenProjector = null
         PhoneMirror.begin(token, target, frameWidth, frameHeight, frameDensity)
@@ -402,9 +408,25 @@ class GearslipActivity : ComponentActivity(), Projection {
     /** Every finger onto the mirrored phone, when Shizuku is there to inject them. */
     private val mirrorShellTouch = app.seb3thehacker.gearslip.mirror.MirrorShellTouch()
 
+    /**
+     * The car screen went for screen sharing and left the car's services running for its return.
+     * If the car leaves before then, nothing on screen is left to shut them down but us.
+     */
+    private var carServicesHeldForMirror = false
+
+    private fun shutDownHeldCarServices() {
+        app.seb3thehacker.gearslip.car.CarServices.handingOver = false
+        if (!carServicesHeldForMirror) return
+        carServicesHeldForMirror = false
+        app.seb3thehacker.gearslip.car.CarServices.shutdown()
+    }
+
     private fun showCarUi() {
         val target = surface ?: return
         if (screenProjector != null) return
+        // The new car screen takes the running services back over, and shuts them down itself.
+        app.seb3thehacker.gearslip.car.CarServices.handingOver = false
+        carServicesHeldForMirror = false
         val projector = ScreenProjector(this).also { screenProjector = it }
         // The frame's density, not frameDensity: that stays the car's own, for the phone mirror.
         projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) { CarUi() }
@@ -799,6 +821,8 @@ class GearslipActivity : ComponentActivity(), Projection {
             app.seb3thehacker.gearslip.car.CarKeys.focusSink = null
             screenProjector?.stop()
             screenProjector = null
+            // The car left while screen sharing had its picture: no car screen to do this.
+            shutDownHeldCarServices()
             surface = null
             CarEnvironment.stop()
         }
