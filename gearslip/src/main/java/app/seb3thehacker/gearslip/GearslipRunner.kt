@@ -1140,7 +1140,7 @@ class GearslipRunner(
         val size = config?.pixelSize()
         // A stretched frame (see [squashSize]): the car's tap is on the frame, the UI is drawn smaller.
         val drawn = drawSize
-        val (scaleX, scaleY) = touchScaleFor(config, touch)
+        val (scaleX, scaleY) = touchScaleFor(config, touch, shift)
         val (action, actionIndex, raw) =
             InputProtocol.touch(touch, size, shift.left, shift.top, scaleX, scaleY) ?: return
         val points = if (drawn != null && size != null) {
@@ -1184,8 +1184,13 @@ class GearslipRunner(
      * against the edge. In Auto, the first tap past the picture's edge gives that away, and the
      * rest of the drive is scaled. Only a panel bigger than the picture can be told apart this way;
      * Scaled in Settings covers the other kind.
+     *
+     * "Past the picture" means past what the car can show, margin included: a car that shows the
+     * margin below the picture lets a tap land there too. A 1920x1080 unit with a 1920x822
+     * picture sent y=841 for a tap in that band, which took it for a panel-sized car, and every
+     * tap after that landed a quarter too high: the nav bar stopped answering.
      */
-    private fun touchScaleFor(config: ServiceDiscovery.VideoConfig?, touch: ByteArray): Pair<Float, Float> {
+    private fun touchScaleFor(config: ServiceDiscovery.VideoConfig?, touch: ByteArray, margins: Insets): Pair<Float, Float> {
         val visible = config?.visibleSize() ?: return 1f to 1f
         if (touchWidth <= 0 || touchHeight <= 0 || visible.first <= 0 || visible.second <= 0) return 1f to 1f
         val scale = visible.first.toFloat() / touchWidth to visible.second.toFloat() / touchHeight
@@ -1194,9 +1199,10 @@ class GearslipRunner(
             TouchScale.SCALED -> return scale
             TouchScale.AUTO -> Unit
         }
-        if (!touchPanelCoordinates && (touchWidth > visible.first || touchHeight > visible.second)) {
+        val shown = (visible.first + margins.right) to (visible.second + margins.bottom)
+        if (!touchPanelCoordinates && (touchWidth > shown.first || touchHeight > shown.second)) {
             val (x, y) = InputProtocol.extent(touch) ?: return 1f to 1f
-            if (x >= visible.first || y >= visible.second) {
+            if (pastWhatTheCarShows(x, y, visible, margins)) {
                 touchPanelCoordinates = true
                 log.i(
                     "touch: a tap at $x,$y is past the ${visible.first}x${visible.second} picture, so the car " +
@@ -2214,3 +2220,11 @@ class GearslipRunner(
         const val PERIODIC_KEYFRAME_MS = 15_000L
     }
 }
+
+/**
+ * A tap at [x], [y] that no car showing a [visible] picture could send unless it reports in its
+ * own panel's size: past the picture and the margin below and right of it, which a car may show
+ * and let a finger land on.
+ */
+internal fun pastWhatTheCarShows(x: Int, y: Int, visible: Pair<Int, Int>, margins: Insets): Boolean =
+    x >= visible.first + margins.right || y >= visible.second + margins.bottom
