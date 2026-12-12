@@ -60,7 +60,12 @@ internal class MirrorShellTouch {
         if (points.isEmpty()) return viaShell
         if (action == MotionEvent.ACTION_DOWN) {
             viaShell = holding && ShellBridge.connected
-            if (!viaShell) return false
+            if (!viaShell) {
+                log.i("one finger through the relay: shell ${if (holding) "held but not connected yet" else "not held"}, Shizuku ${ShizukuSetup.state.value.name.lowercase()}")
+                // Shizuku came up after mirroring began: hold the shell now, for the next gesture.
+                start(context)
+                return false
+            }
             val first = points[0]
             onBars = PhoneMirror.mapToPhone(context, first.x, first.y) == null
             downTime = SystemClock.uptimeMillis()

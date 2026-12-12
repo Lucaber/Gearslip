@@ -31,37 +31,56 @@ object ShellBridge {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             val service = binder?.let { IShellService.Stub.asInterface(it) } ?: return
             shell = service
+            log.i("shell connected")
             val queued = synchronized(waiting) { waiting.toList().also { waiting.clear() } }
             queued.forEach { call -> worker.execute { runCatching { call(service) }.onFailure { log.e("shell call failed", it) } } }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             shell = null
+            log.i("shell disconnected")
         }
+    }
+
+    /**
+     * Stops the shell once nothing has needed it for [RELEASE_GRACE_MS]. Opening screen sharing
+     * stops the music the shell was recording just as mirroring asks for the shell, and stopping
+     * it on the spot killed the shell process and started a new one in the same breath, after
+     * which mirroring never saw it connected.
+     */
+    private val unbind = Runnable {
+        if (users > 0) return@Runnable
+        val a = args ?: return@Runnable
+        args = null
+        shell = null
+        synchronized(waiting) { waiting.clear() }
+        runCatching { Shizuku.unbindUserService(a, connection, true) }
+        log.i("shell stopped, nothing needs it")
     }
 
     /** A screen that needs the shell came up. Pair with [release]. */
     fun acquire(context: Context) = main.post {
         users++
-        if (users > 1) return@post
+        main.removeCallbacks(unbind)
+        if (args != null) return@post
         val a = Shizuku.UserServiceArgs(ComponentName(context.applicationContext, ShellService::class.java))
             .daemon(false)
             .processNameSuffix("shell")
             .debuggable(BuildConfig.DEBUG)
             .version(BuildConfig.VERSION_CODE)
         args = a
+        log.i("starting the shell")
         runCatching { Shizuku.bindUserService(a, connection) }.onFailure { log.e("could not start the shell service", it) }
     }
 
     fun release() = main.post {
         users = (users - 1).coerceAtLeast(0)
         if (users > 0) return@post
-        val a = args ?: return@post
-        args = null
-        shell = null
-        synchronized(waiting) { waiting.clear() }
-        runCatching { Shizuku.unbindUserService(a, connection, true) }
+        main.removeCallbacks(unbind)
+        main.postDelayed(unbind, RELEASE_GRACE_MS)
     }
+
+    private const val RELEASE_GRACE_MS = 2_000L
 
     /** Runs [call] on the shell's thread, now or once the service is up. */
     fun call(call: (IShellService) -> Unit) {
