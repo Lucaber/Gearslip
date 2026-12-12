@@ -275,6 +275,13 @@ class ScreenProjector(private val context: Context) {
         root?.let { it.post { it.invalidate() } }
     }
 
+    /** The Surface came straight from another display, which may not have let go of it yet. */
+    fun reconnectSurfaceSoon() {
+        val display = virtualDisplay ?: return
+        val surface = display.surface ?: return
+        SurfaceHandover.reconnectSoon(display, surface)
+    }
+
     fun setSurface(surface: Surface?) {
         virtualDisplay?.surface = surface
     }

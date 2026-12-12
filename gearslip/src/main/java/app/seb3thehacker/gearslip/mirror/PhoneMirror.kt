@@ -106,7 +106,11 @@ object PhoneMirror {
         }
 
         _active.value = display != null
-        if (display != null) GearslipLog.i("mirroring the phone into ${width}x$height")
+        display?.let {
+            GearslipLog.i("mirroring the phone into ${width}x$height")
+            // Gearslip's car screen had this Surface a moment ago and may not have let go yet.
+            app.seb3thehacker.gearslip.SurfaceHandover.reconnectSoon(it, surface)
+        }
     }
 
     fun end() {

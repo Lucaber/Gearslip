@@ -258,6 +258,8 @@ class GearslipActivity : ComponentActivity(), Projection {
             runOnUiThread {
                 mirrorShellTouch.stop()
                 showCarUi()
+                // The mirror had the encoder's Surface a moment ago and may not have let go yet.
+                screenProjector?.reconnectSurfaceSoon()
             }
         }
         CarAudio.appContext = applicationContext
