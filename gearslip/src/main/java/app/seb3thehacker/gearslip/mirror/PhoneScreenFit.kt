@@ -17,10 +17,12 @@ import kotlin.math.roundToInt
  * - `wm size` gives the screen the panel's shape. The phone itself shows the bars meanwhile.
  * - The phone is locked turned the panel's way (landscape, on a car). An app that only does
  *   portrait still turns it while it's on top; the lock turns it back once it's gone.
+ * - The phone's screen is turned down as far as it goes, with auto-brightness off: nobody looks
+ *   at it, and the copy on the car keeps its own brightness, since only the backlight changes.
  *
  * Needs Shizuku: the shell may do all of it, no root needed.
  *
- * A phone left at the wrong size, or stuck sideways, is the one thing that must not happen, so
+ * A phone left at the wrong size, stuck sideways or dark, is the one thing that must not happen, so
  * what to put back is saved before anything changes, and put back when sharing ends however it
  * ends ([PhoneMirror.end]). If Gearslip dies first, or Shizuku does, it's put back the next time
  * Shizuku is up and nothing is shared ([recover], from [ShizukuSetup.refresh]).
@@ -40,6 +42,9 @@ internal object PhoneScreenFit {
     /** The turn to put back, as `<user rotation>:<free|lock>`: auto-rotate on or off. */
     private const val KEY_ROTATION = "rotation"
 
+    /** The brightness to put back, as `<screen_brightness>:<screen_brightness_mode>`. */
+    private const val KEY_BRIGHTNESS = "brightness"
+
     private val main = Handler(Looper.getMainLooper())
 
     private var appContext: Context? = null
@@ -57,20 +62,41 @@ internal object PhoneScreenFit {
     fun fit(context: Context, panelWidth: Int, panelHeight: Int) {
         if (applied || panelWidth <= 0 || panelHeight <= 0) return
         if (ShizukuSetup.state.value != ShizukuSetup.State.READY) {
-            log.i("Shizuku isn't ready, so the phone keeps its shape and turn, and the picture its bars")
+            log.i("Shizuku isn't ready, so the phone keeps its shape, turn and brightness, and the picture its bars")
             return
         }
         val app = context.applicationContext
         appContext = app
         applied = true
         val attempt = ++generation
+        // Xiaomi phones turn the backlight right off at 0, as Fermata found; elsewhere 0 is the dimmest it lights.
+        val dimmest = if (android.os.Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) 1 else 0
         ShellBridge.acquire(app)
         ShellBridge.call { shell ->
             if (attempt != generation) return@call
             val sizes = WmSize.parse(shell.output("wm size"))
             if (sizes == null) log.w("couldn't read the phone's size from wm size") else size(app, shell, sizes, panelWidth, panelHeight)
             turn(app, shell, sizes?.physical, panelWidth, panelHeight)
+            dim(app, shell, dimmest)
         }
+    }
+
+    /** Turns the phone's screen down to [level], with auto-brightness off so it stays there. Shell thread. */
+    private fun dim(app: Context, shell: IShellService, level: Int) {
+        val prefs = prefs(app)
+        // Saved before the change, and only once, as the size is.
+        if (!prefs.contains(KEY_BRIGHTNESS)) {
+            val brightness = shell.output("settings get system screen_brightness").trim().toIntOrNull()
+            val mode = shell.output("settings get system screen_brightness_mode").trim().toIntOrNull() ?: 0
+            if (brightness == null) {
+                log.w("couldn't read the phone's brightness, so it isn't turned down")
+                return
+            }
+            prefs.edit().putString(KEY_BRIGHTNESS, "$brightness:$mode").commit()
+        }
+        val manual = shell.run("settings put system screen_brightness_mode 0")
+        val down = shell.run("settings put system screen_brightness $level")
+        log.i("phone's screen turned down to $level: exit $manual, $down")
     }
 
     /** Shell thread. */
@@ -104,7 +130,7 @@ internal object PhoneScreenFit {
         log.i("phone locked at rotation $rotation: exit $lock")
     }
 
-    /** Sharing ended: the phone gets its own size and turn back. Main thread. */
+    /** Sharing ended: the phone gets its own size, turn and brightness back. Main thread. */
     fun restore() {
         generation++
         if (!applied) return
@@ -125,8 +151,8 @@ internal object PhoneScreenFit {
         if (applied || recovering || PhoneMirror.active.value) return
         val app = context.applicationContext
         val prefs = prefs(app)
-        if (listOf(KEY_RESTORE, KEY_ROTATION).none(prefs::contains)) return
-        log.w("the phone was left fitted to the car; putting its own size and turn back")
+        if (listOf(KEY_RESTORE, KEY_ROTATION, KEY_BRIGHTNESS).none(prefs::contains)) return
+        log.w("the phone was left fitted to the car; putting its own size, turn and brightness back")
         recovering = true
         ShellBridge.acquire(app)
         ShellBridge.call { shell ->
@@ -153,6 +179,14 @@ internal object PhoneScreenFit {
             var ok = run("cmd window user-rotation lock $user")
             if (saved.endsWith(":free")) ok = run("cmd window user-rotation free") && ok
             if (ok) prefs.edit().remove(KEY_ROTATION).commit()
+        }
+        prefs.getString(KEY_BRIGHTNESS, null)?.let { saved ->
+            val brightness = saved.substringBefore(':').toIntOrNull()
+            val mode = saved.substringAfter(':').toIntOrNull() ?: 0
+            // The level first: with auto-brightness back on, it's the starting point it adjusts from.
+            var ok = brightness == null || run("settings put system screen_brightness $brightness")
+            ok = run("settings put system screen_brightness_mode $mode") && ok
+            if (ok) prefs.edit().remove(KEY_BRIGHTNESS).commit()
         }
     }
 
