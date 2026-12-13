@@ -65,7 +65,8 @@ fun PhoneMirrorScreen() {
     val state by PhoneMirror.state.collectAsState()
     val token by PhoneMirror.token.collectAsState()
     var target by remember { mutableStateOf<MirrorTarget?>(null) }
-    val touch = remember { MirrorTouch() }
+    // Four fingers on the picture leave, as Back does.
+    val touch = remember { MirrorTouch(onFourFingers = { navigator.back() }) }
 
     fun live(t: MirrorTarget) {
         touch.start(context)

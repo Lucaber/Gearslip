@@ -21,8 +21,12 @@ import app.seb3thehacker.gearslip.shizuku.ShizukuSetup
  *
  * Which way a gesture goes is settled when its first finger lands, and never mixed within one.
  * A gesture that starts on the padding beside the phone's picture reaches nothing.
+ *
+ * Four fingers anywhere on the mirror leave screen sharing ([onFourFingers]): the phone never
+ * sees the gesture as one. Through the shell the fingers it already has are cancelled, so the app
+ * under them does nothing; the relay can't cancel, only lift, so its finger may count as a tap.
  */
-internal class MirrorTouch {
+internal class MirrorTouch(private val onFourFingers: () -> Unit) {
 
     private val log = GearslipLog.tagged("mirror-touch")
 
@@ -35,6 +39,9 @@ internal class MirrorTouch {
     private var onPadding = false
 
     private var downTime = 0L
+
+    /** Four fingers came down in the gesture in progress: the rest of it goes nowhere. */
+    private var leaving = false
 
     /** Mirroring began: brings the shell up ahead of the first touch, when Shizuku can. */
     fun start(context: Context) {
@@ -56,6 +63,7 @@ internal class MirrorTouch {
     fun handle(context: Context, action: Int, actionIndex: Int, points: List<TouchPoint>) {
         if (points.isEmpty()) return
         if (action == MotionEvent.ACTION_DOWN) {
+            leaving = false
             val first = points[0]
             onPadding = PhoneMirror.mapToPhone(context, first.x, first.y) == null
             viaShell = holding && ShellBridge.connected
@@ -68,6 +76,25 @@ internal class MirrorTouch {
                 log.i("one finger through the relay: shell ${if (holding) "held but not connected yet" else "not held"}, Shizuku ${ShizukuSetup.state.value.name.lowercase()}")
                 // Shizuku came up after mirroring began: hold the shell now, for the next gesture.
                 start(context)
+            }
+        }
+        if (leaving) return
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            // Logged, so a car whose screen reports fewer fingers than four shows up in the log.
+            log.i("${points.size} fingers down")
+            if (points.size >= EXIT_FINGERS) {
+                leaving = true
+                log.i("$EXIT_FINGERS fingers on the picture - leaving screen sharing")
+                if (!onPadding) {
+                    if (viaShell) {
+                        // The finger landing now never reached the phone; the others did.
+                        inject(context, MotionEvent.ACTION_CANCEL, 0, points.filterIndexed { i, _ -> i != actionIndex })
+                    } else {
+                        relay(context, MotionEvent.ACTION_CANCEL, points[0])
+                    }
+                }
+                onFourFingers()
+                return
             }
         }
         if (onPadding) return
@@ -124,5 +151,10 @@ internal class MirrorTouch {
             MotionEvent.ACTION_MOVE -> relay.move(x, y)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> relay.up(x, y)
         }
+    }
+
+    private companion object {
+        /** Fingers on the picture at once that leave screen sharing. */
+        const val EXIT_FINGERS = 4
     }
 }
