@@ -11,7 +11,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
-import android.view.MotionEvent
 import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent

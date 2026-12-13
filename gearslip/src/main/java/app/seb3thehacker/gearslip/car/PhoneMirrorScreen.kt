@@ -1,7 +1,6 @@
 package app.seb3thehacker.gearslip.car
 
 import android.annotation.SuppressLint
-import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
