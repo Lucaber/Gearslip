@@ -120,7 +120,7 @@ object DrivingLock {
         // it came from.
         if (mirrorWatch?.isActive != true) {
             mirrorWatch = scope.launch {
-                kotlinx.coroutines.flow.combine(DrivingState.state, unlockFlow, app.seb3thehacker.gearslip.mirror.PhoneMirror.active) { _, _, mirroring ->
+                kotlinx.coroutines.flow.combine(CarSettings.drivingLock, DrivingState.state, unlockFlow, app.seb3thehacker.gearslip.mirror.PhoneMirror.active) { _, _, _, mirroring ->
                     mirroring && blocked(Tier.DOUBLE, DrivingState.Restriction.VIDEO)
                 }.collect { stop ->
                     if (stop) {
@@ -160,9 +160,11 @@ object DrivingLock {
      * restrictions; null means any restriction locks it.
      */
     fun blocked(tier: Tier, restriction: DrivingState.Restriction? = null): Boolean =
-        blocked(DrivingState.state.value, unlockFlow.value, tier, restriction)
+        blocked(CarSettings.drivingLock.value, DrivingState.state.value, unlockFlow.value, tier, restriction)
 
-    private fun blocked(state: DrivingState.State, unlock: Unlock?, tier: Tier, restriction: DrivingState.Restriction?): Boolean {
+    /** Every lock goes through here, so the driver's switch ([CarSettings.drivingLock]) turns them all off at once. */
+    private fun blocked(enabled: Boolean, state: DrivingState.State, unlock: Unlock?, tier: Tier, restriction: DrivingState.Restriction?): Boolean {
+        if (!enabled) return false
         val restricted = if (restriction == null) state.locked else state.restricts(restriction)
         if (!restricted) return false
         if (tier == Tier.NEVER || unlock == null || SystemClock.elapsedRealtime() > unlock.until) return true
@@ -280,12 +282,13 @@ object DrivingLock {
         "SZ", "TC", "TH", "TL", "TO", "TT", "TZ", "UG", "VC", "VG", "VI", "WS", "ZA", "ZM", "ZW",
     )
 
-    /** [blocked], watched: recomposes when the car starts or stops, or an unlock comes or goes. */
+    /** [blocked], watched: recomposes when the car starts or stops, an unlock comes or goes, or the lock is switched. */
     @Composable
     fun rememberBlocked(tier: Tier, restriction: DrivingState.Restriction? = null): Boolean {
+        val enabled by CarSettings.drivingLock.collectAsState()
         val state by DrivingState.state.collectAsState()
         val unlock by unlockFlow.collectAsState()
-        return blocked(state, unlock, tier, restriction)
+        return blocked(enabled, state, unlock, tier, restriction)
     }
 }
 

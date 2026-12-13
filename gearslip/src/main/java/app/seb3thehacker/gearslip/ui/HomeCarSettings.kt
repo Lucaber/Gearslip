@@ -284,6 +284,7 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
     val playerLeft by CarSettings.playerLeft.collectAsState()
     val theme by CarSettings.appTheme.collectAsState()
     val experimental by CarSettings.experimentalFeaturesEnabled.collectAsState()
+    val drivingLock by CarSettings.drivingLock.collectAsState()
     val browserEngine by app.seb3thehacker.gearslip.browser.BrowserSettings.searchEngine.collectAsState()
     val browserAdBlock by app.seb3thehacker.gearslip.browser.BrowserSettings.adBlock.collectAsState()
 
@@ -332,6 +333,7 @@ internal fun HomeCarSettings(onOpen: (CarGroup) -> Unit, modifier: Modifier = Mo
         )
         CarGroup.PERMISSIONS, CarGroup.USAGE, CarGroup.ABOUT -> emptyList()
         CarGroup.MORE -> listOf(
+            if (drivingLock) "" else str(R.string.summary_driving_lock_off),
             str(if (experimental) R.string.summary_experimental_shown else R.string.summary_experimental_hidden),
         )
     }.filter { it.isNotEmpty() }.joinToString(" · ")
@@ -623,6 +625,8 @@ val appColors by CarSettings.appColors.collectAsState()
                 CarSettings::setClusterVideoEnabled,
                 note = stringResource(R.string.car_cluster_video_note),
             )
+            SettingsDivider()
+            DrivingLockToggle()
             SettingsDivider()
             Toggle(stringResource(R.string.car_experimental), experimental, CarSettings::setExperimentalFeaturesEnabled, note = stringResource(R.string.car_experimental_note))
             if (experimental) {
@@ -1001,6 +1005,33 @@ private fun WallpaperPhotoRow(dark: Boolean, single: Boolean) {
             }
         } else null,
     )
+}
+
+/** The driving lock as a whole, which asks the driver to accept a warning before it turns off. */
+@Composable
+private fun DrivingLockToggle() {
+    val on by CarSettings.drivingLock.collectAsState()
+    var warning by remember { mutableStateOf(false) }
+    Toggle(
+        stringResource(R.string.car_driving_lock),
+        on,
+        { want -> if (want) CarSettings.setDrivingLock(true) else warning = true },
+        note = stringResource(R.string.car_driving_lock_note),
+    )
+    if (warning) {
+        AlertDialog(
+            onDismissRequest = { warning = false },
+            title = { Text(stringResource(R.string.driving_lock_off_warning_title)) },
+            text = { Text(stringResource(R.string.driving_lock_off_warning_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    CarSettings.setDrivingLock(false)
+                    warning = false
+                }) { Text(stringResource(R.string.driving_lock_off_warning_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { warning = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
 }
 
 /** Passenger unlock, which asks the driver to accept a warning before it turns on. */

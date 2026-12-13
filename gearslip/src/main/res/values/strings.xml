@@ -1271,4 +1271,10 @@
     <string name="passenger_unlock_warning_title">For passengers only</string>
     <string name="passenger_unlock_warning_body">The driver must never use it. Using a screen while driving is dangerous and against the law in many places. You turn this on at your own risk.</string>
     <string name="passenger_unlock_warning_confirm">Turn on</string>
+    <string name="car_driving_lock">Driving lock</string>
+    <string name="car_driving_lock_note">While the car moves, locks typing, parked-only screens, long text, the web browser, screen sharing, phone apps not made for driving, and video. Off, everything works while driving.</string>
+    <string name="driving_lock_off_warning_title">Turn off the driving lock?</string>
+    <string name="driving_lock_off_warning_body">Everything on the car screen will work while driving, including video, typing and screen sharing. The driver must never use it while driving. Using a screen while driving is dangerous and against the law in many places. You turn this off at your own risk.</string>
+    <string name="driving_lock_off_warning_confirm">Turn off</string>
+    <string name="summary_driving_lock_off">Driving lock off</string>
 </resources>
