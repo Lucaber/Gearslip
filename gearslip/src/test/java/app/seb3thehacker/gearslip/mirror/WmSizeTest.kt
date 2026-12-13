@@ -55,6 +55,26 @@ class WmSizeTest {
     }
 
     @Test
+    fun `a landscape panel turns an upright phone by 90 degrees`() {
+        assertEquals(1, WmSize.rotationFor(1644 to 3840, 1700, 822))
+    }
+
+    @Test
+    fun `a portrait panel leaves an upright phone upright`() {
+        assertEquals(0, WmSize.rotationFor(1644 to 3840, 822, 1700))
+    }
+
+    @Test
+    fun `a screen that is landscape by nature stays unturned for a landscape panel`() {
+        assertEquals(0, WmSize.rotationFor(3840 to 1644, 1700, 822))
+    }
+
+    @Test
+    fun `an unknown screen is taken for a phone`() {
+        assertEquals(1, WmSize.rotationFor(null, 1700, 822))
+    }
+
+    @Test
     fun `a panel of the phone's own shape changes nothing`() {
         assertEquals(1644 to 3840, WmSize.fitted(1644 to 3840, 3840, 1644))
     }

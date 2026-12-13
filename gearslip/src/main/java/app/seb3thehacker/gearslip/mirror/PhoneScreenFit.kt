@@ -12,17 +12,21 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * While the phone is shared, gives its screen the shape of the car's mirror panel with
- * `wm size`, so the copy fills the panel instead of sitting between black bars. The phone itself
- * shows the bars meanwhile. Needs Shizuku: the shell may run `wm size`, no root needed.
+ * While the phone is shared, fits the phone's screen to the car's mirror panel, so the copy fills
+ * the panel instead of sitting between black bars:
+ * - `wm size` gives the screen the panel's shape. The phone itself shows the bars meanwhile.
+ * - The phone is locked turned the panel's way (landscape, on a car). An app that only does
+ *   portrait still turns it while it's on top; the lock turns it back once it's gone.
  *
- * A phone left at the wrong size is the one thing that must not happen, so what to put back is
- * saved before the size changes, and put back when sharing ends however it ends
- * ([PhoneMirror.end]). If Gearslip dies first, or Shizuku does, it's put back the next time
+ * Needs Shizuku: the shell may do all of it, no root needed.
+ *
+ * A phone left at the wrong size, or stuck sideways, is the one thing that must not happen, so
+ * what to put back is saved before anything changes, and put back when sharing ends however it
+ * ends ([PhoneMirror.end]). If Gearslip dies first, or Shizuku does, it's put back the next time
  * Shizuku is up and nothing is shared ([recover], from [ShizukuSetup.refresh]).
  *
  * Touch needs nothing special: the phone's size as Gearslip reads it ([PhoneMirror.phoneSize])
- * and the coordinates touches are injected in both follow the new size.
+ * and the coordinates touches are injected in both follow the new size and turn.
  */
 internal object PhoneScreenFit {
 
@@ -33,14 +37,17 @@ internal object PhoneScreenFit {
     /** What `wm size` gets to put the phone back: `reset`, or the driver's own override. */
     private const val KEY_RESTORE = "restore"
 
+    /** The turn to put back, as `<user rotation>:<free|lock>`: auto-rotate on or off. */
+    private const val KEY_ROTATION = "rotation"
+
     private val main = Handler(Looper.getMainLooper())
 
     private var appContext: Context? = null
 
-    /** This process changed the size, or is about to, and holds the shell for putting it back. Main thread. */
+    /** This process changed the phone, or is about to, and holds the shell for putting it back. Main thread. */
     private var applied = false
 
-    /** A leftover size is being put back. Main thread. */
+    /** Leftovers are being put back. Main thread. */
     private var recovering = false
 
     /** Bumped on [restore], so a fit still waiting for the shell is dropped. */
@@ -50,7 +57,7 @@ internal object PhoneScreenFit {
     fun fit(context: Context, panelWidth: Int, panelHeight: Int) {
         if (applied || panelWidth <= 0 || panelHeight <= 0) return
         if (ShizukuSetup.state.value != ShizukuSetup.State.READY) {
-            log.i("Shizuku isn't ready, so the phone keeps its shape and the picture its bars")
+            log.i("Shizuku isn't ready, so the phone keeps its shape and turn, and the picture its bars")
             return
         }
         val app = context.applicationContext
@@ -61,33 +68,49 @@ internal object PhoneScreenFit {
         ShellBridge.call { shell ->
             if (attempt != generation) return@call
             val sizes = WmSize.parse(shell.output("wm size"))
-            if (sizes == null) {
-                log.w("couldn't read the phone's size from wm size")
-                return@call
-            }
-            val target = WmSize.fitted(sizes.current, panelWidth, panelHeight)
-            if (target == sizes.current) {
-                log.i("the phone already has the panel's shape (${target.first}x${target.second})")
-                return@call
-            }
-            val prefs = prefs(app)
-            // Saved before the change, and only once, so a leftover from a crash isn't taken
-            // for the driver's own size.
-            if (!prefs.contains(KEY_RESTORE)) {
-                prefs.edit().putString(KEY_RESTORE, sizes.override?.let { "${it.first}x${it.second}" } ?: "reset").commit()
-            }
-            val code = shell.run("wm size ${target.first}x${target.second}")
-            log.i("phone sized to ${target.first}x${target.second} for a ${panelWidth}x$panelHeight panel (was ${sizes.current.first}x${sizes.current.second}): exit $code")
+            if (sizes == null) log.w("couldn't read the phone's size from wm size") else size(app, shell, sizes, panelWidth, panelHeight)
+            turn(app, shell, sizes?.physical, panelWidth, panelHeight)
         }
     }
 
-    /** Sharing ended: the phone gets its own size back. Main thread. */
+    /** Shell thread. */
+    private fun size(app: Context, shell: IShellService, sizes: WmSize.Sizes, panelWidth: Int, panelHeight: Int) {
+        val target = WmSize.fitted(sizes.current, panelWidth, panelHeight)
+        if (target == sizes.current) {
+            log.i("the phone already has the panel's shape (${target.first}x${target.second})")
+            return
+        }
+        val prefs = prefs(app)
+        // Saved before the change, and only once, so a leftover from a crash isn't taken
+        // for the driver's own size.
+        if (!prefs.contains(KEY_RESTORE)) {
+            prefs.edit().putString(KEY_RESTORE, sizes.override?.let { "${it.first}x${it.second}" } ?: "reset").commit()
+        }
+        val code = shell.run("wm size ${target.first}x${target.second}")
+        log.i("phone sized to ${target.first}x${target.second} for a ${panelWidth}x$panelHeight panel (was ${sizes.current.first}x${sizes.current.second}): exit $code")
+    }
+
+    /** Locks the phone turned the panel's way. [natural] is its size unturned, when known. Shell thread. */
+    private fun turn(app: Context, shell: IShellService, natural: Pair<Int, Int>?, panelWidth: Int, panelHeight: Int) {
+        val prefs = prefs(app)
+        // Saved before the change, and only once, as the size is.
+        if (!prefs.contains(KEY_ROTATION)) {
+            val auto = shell.output("settings get system accelerometer_rotation").trim() == "1"
+            val user = shell.output("settings get system user_rotation").trim().toIntOrNull()?.takeIf { it in 0..3 } ?: 0
+            prefs.edit().putString(KEY_ROTATION, "$user:${if (auto) "free" else "lock"}").commit()
+        }
+        val rotation = WmSize.rotationFor(natural, panelWidth, panelHeight)
+        val lock = shell.run("cmd window user-rotation lock $rotation")
+        log.i("phone locked at rotation $rotation: exit $lock")
+    }
+
+    /** Sharing ended: the phone gets its own size and turn back. Main thread. */
     fun restore() {
         generation++
         if (!applied) return
         applied = false
         val app = appContext ?: return
-        // On the shell's thread, after any fit still running, so the saved size is there to read.
+        // On the shell's thread, after any fit still running, so what it saved is there to read.
         ShellBridge.call { shell ->
             putBack(app, shell)
             ShellBridge.release()
@@ -95,14 +118,15 @@ internal object PhoneScreenFit {
     }
 
     /**
-     * Shizuku is up: if a size was left behind by a Gearslip or a Shizuku that died while
+     * Shizuku is up: if a size or turn was left behind by a Gearslip or a Shizuku that died while
      * sharing, puts it back. Main thread.
      */
     fun recover(context: Context) {
         if (applied || recovering || PhoneMirror.active.value) return
         val app = context.applicationContext
-        if (!prefs(app).contains(KEY_RESTORE)) return
-        log.w("the phone was left sized for the car; putting its own size back")
+        val prefs = prefs(app)
+        if (listOf(KEY_RESTORE, KEY_ROTATION).none(prefs::contains)) return
+        log.w("the phone was left fitted to the car; putting its own size and turn back")
         recovering = true
         ShellBridge.acquire(app)
         ShellBridge.call { shell ->
@@ -112,19 +136,30 @@ internal object PhoneScreenFit {
         }
     }
 
-    /** Shell thread. */
+    /** Puts back whatever was saved, each part forgotten once it's back. Shell thread. */
     private fun putBack(app: Context, shell: IShellService) {
         val prefs = prefs(app)
-        val restore = prefs.getString(KEY_RESTORE, null) ?: return
-        val code = runCatching { shell.run("wm size $restore") }.getOrDefault(-1)
-        log.i("wm size $restore: exit $code")
-        if (code == 0) prefs.edit().remove(KEY_RESTORE).commit()
+        fun run(command: String): Boolean {
+            val code = runCatching { shell.run(command) }.getOrDefault(-1)
+            log.i("$command: exit $code")
+            return code == 0
+        }
+        prefs.getString(KEY_RESTORE, null)?.let { size ->
+            if (run("wm size $size")) prefs.edit().remove(KEY_RESTORE).commit()
+        }
+        prefs.getString(KEY_ROTATION, null)?.let { saved ->
+            val user = saved.substringBefore(':').toIntOrNull() ?: 0
+            // Locking first puts the driver's own turn back; freeing then hands it to the sensor again.
+            var ok = run("cmd window user-rotation lock $user")
+            if (saved.endsWith(":free")) ok = run("cmd window user-rotation free") && ok
+            if (ok) prefs.edit().remove(KEY_ROTATION).commit()
+        }
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
 
-/** Reading `wm size` and working out the size that fits the car. Sizes are width to height. */
+/** Reading `wm size` and working out the size and turn that fit the car. Sizes are width to height. */
 internal object WmSize {
 
     /** `wm size`'s answer. [physical] and [override] are in the screen's natural orientation. */
@@ -164,6 +199,17 @@ internal object WmSize {
             short to even(short * panel)
         }
         return if (w <= h) s to l else l to s
+    }
+
+    /**
+     * The rotation (0 to 3, as `cmd window user-rotation lock` takes it) that turns a screen of
+     * [natural] size the way a [panelWidth] x [panelHeight] panel is. Phones are upright by
+     * nature, so an unknown screen is taken for one, and a landscape panel turns it by 90 degrees.
+     */
+    fun rotationFor(natural: Pair<Int, Int>?, panelWidth: Int, panelHeight: Int): Int {
+        val uprightScreen = natural == null || natural.first <= natural.second
+        val uprightPanel = panelWidth < panelHeight
+        return if (uprightScreen == uprightPanel) 0 else 1
     }
 
     private fun even(value: Double): Int = (value / 2).roundToInt() * 2
