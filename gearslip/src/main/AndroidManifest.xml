@@ -18,6 +18,8 @@
       service of this type is already running, so MirrorService exists purely to satisfy that
       and to give the driver a way to stop the capture from the notification shade.
     -->
+    <!-- Keeps the phone's screen on while it's shared to the car (MirrorWakeLock). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />

@@ -30,6 +30,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.seb3thehacker.gearslip.R
 import app.seb3thehacker.gearslip.TouchPoint
 import app.seb3thehacker.gearslip.mirror.MirrorTouch
+import app.seb3thehacker.gearslip.mirror.MirrorWakeLock
 import app.seb3thehacker.gearslip.mirror.PhoneMirror
 import app.seb3thehacker.gearslip.mirror.PhoneScreenFit
 import kotlinx.coroutines.flow.dropWhile
@@ -64,6 +65,7 @@ fun PhoneMirrorScreen() {
         touch.start(context)
         // The phone takes the panel's shape, so the copy fills it.
         PhoneScreenFit.fit(context, t.width, t.height)
+        MirrorWakeLock.acquire(context)
         PhoneMirror.launchPending(context)
     }
 
