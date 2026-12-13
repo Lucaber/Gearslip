@@ -5,6 +5,12 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -77,6 +83,27 @@ fun PhoneMirrorScreen() {
         }
     }
 
+    // The knob moves around the phone; Back hands it to the nav bar, and turning back onto the
+    // picture hands it to the phone again.
+    val focusManager = LocalFocusManager.current
+    val pictureFocus = remember { FocusRequester() }
+    val handingOver = remember { booleanArrayOf(false) }
+    val knob = remember {
+        MirrorKnob(toCar = {
+            // From the picture, the next stop is the nav bar. Focused first so the move starts
+            // here rather than from wherever focus last was; the knob isn't the phone's meanwhile.
+            handingOver[0] = true
+            runCatching { pictureFocus.requestFocus() }
+            val moved = runCatching { focusManager.moveFocus(FocusDirection.Next) }.getOrDefault(false)
+            handingOver[0] = false
+            if (!moved) focusManager.clearFocus()
+        })
+    }
+    DisposableEffect(knob) {
+        CarKeys.knobTaker = knob
+        onDispose { if (CarKeys.knobTaker === knob) CarKeys.knobTaker = null }
+    }
+
     // Ended from elsewhere once it had started: back to where the driver came from.
     LaunchedEffect(Unit) {
         PhoneMirror.state.dropWhile { it == PhoneMirror.State.OFF }.first { it == PhoneMirror.State.OFF }
@@ -102,7 +129,15 @@ fun PhoneMirrorScreen() {
         if (PhoneMirror.begin(consent, t.surface, t.width, t.height, density)) live(t)
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            // A stop for the knob, like any button: landing here hands it to the phone.
+            .focusRequester(pictureFocus)
+            .onFocusChanged { if (it.isFocused && !handingOver[0]) knob.toPhone() }
+            .focusable(),
+    ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->

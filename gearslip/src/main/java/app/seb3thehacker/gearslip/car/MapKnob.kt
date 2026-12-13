@@ -10,6 +10,17 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
+ * A card over the car screen with buttons of its own (an app's alert, a call, a message, the
+ * assistant, Bluetooth pairing): it needs the knob more than whatever took it does.
+ */
+internal fun carOverlayUp(): Boolean =
+    CarAlerts.shown.value != null ||
+        app.seb3thehacker.gearslip.call.CarCalls.state.value is app.seb3thehacker.gearslip.call.CallUiState.Ringing ||
+        app.seb3thehacker.gearslip.notify.CarNotifications.popup.value != null ||
+        CarAssistant.state.value.phase != CarAssistant.Phase.IDLE ||
+        CarBluetooth.prompt.value != CarBluetooth.Prompt.NONE
+
+/**
  * The knob on a full-screen map, as in Android Auto: turning zooms, nudging pans, and pressing
  * brings up the map's buttons for the knob to move between. Back puts them away and gives the
  * knob back to the map. Issue #74: on a Mazda 3, every turn stepped through each map button.
@@ -31,7 +42,7 @@ internal class MapKnob(
     override fun take(event: CarKeys.KnobEvent): Boolean {
         // A card over the map with buttons of its own (an app's alert, a call, a message, the
         // assistant, Bluetooth pairing) needs the knob more than the map does.
-        if (overlayUp()) return false
+        if (carOverlayUp()) return false
         if (_buttonsOpen.value) {
             if (event is CarKeys.KnobEvent.Key && !event.down && swallowLift && event.keyCode in PRESS_KEYS) {
                 swallowLift = false
@@ -53,13 +64,6 @@ internal class MapKnob(
         }
         return true
     }
-
-    private fun overlayUp(): Boolean =
-        CarAlerts.shown.value != null ||
-            app.seb3thehacker.gearslip.call.CarCalls.state.value is app.seb3thehacker.gearslip.call.CallUiState.Ringing ||
-            app.seb3thehacker.gearslip.notify.CarNotifications.popup.value != null ||
-            CarAssistant.state.value.phase != CarAssistant.Phase.IDLE ||
-            CarBluetooth.prompt.value != CarBluetooth.Prompt.NONE
 
     private fun zoom(steps: Int) {
         val clicks = steps.coerceIn(-MAX_STEPS, MAX_STEPS)
