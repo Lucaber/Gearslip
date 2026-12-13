@@ -89,16 +89,6 @@ class ShellService() : IShellService.Stub() {
             val display = manager.createVirtualDisplay("gearslip-mirror", width, height, densityDpi, surface, MIRROR_FLAGS)
             val id = display.display.displayId
             synchronized(displays) { displays[id] = display }
-            // Gearslip's car screen had this Surface a moment ago and SurfaceFlinger may not have
-            // let it go yet, which leaves the car's picture frozen. Reconnect once it surely has,
-            // as SurfaceHandover does in the app.
-            Thread {
-                Thread.sleep(250)
-                if (synchronized(displays) { displays[id] } !== display || !surface.isValid) return@Thread
-                runCatching { display.surface = null }
-                Thread.sleep(50)
-                if (synchronized(displays) { displays[id] } === display && surface.isValid) runCatching { display.surface = surface }
-            }.start()
             id
         }.getOrElse {
             System.err.println("gearslip shell: createMirror failed: $it")

@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
-import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
@@ -25,7 +24,6 @@ import app.seb3thehacker.gearslip.audio.AudioCaptureService
 import app.seb3thehacker.gearslip.audio.CarAudio
 import app.seb3thehacker.gearslip.mirror.MirrorService
 import app.seb3thehacker.gearslip.mirror.PhoneMirror
-import app.seb3thehacker.gearslip.mirror.TouchRelayService
 import app.seb3thehacker.gearslip.car.CarEnvironment
 import app.seb3thehacker.gearslip.car.CarSettings
 import app.seb3thehacker.gearslip.car.CarUi
@@ -64,7 +62,6 @@ class GearslipActivity : ComponentActivity(), Projection {
     private var surface: Surface? = null
     private var frameWidth = 0
     private var frameHeight = 0
-    private var frameDensity = 0
     private var frameRate = 0
 
     /**
@@ -77,6 +74,7 @@ class GearslipActivity : ComponentActivity(), Projection {
             MirrorService.start(this, result.resultCode, data)
         } else {
             GearslipLog.w("screen capture consent declined")
+            PhoneMirror.declined()
         }
     }
 
@@ -252,16 +250,7 @@ class GearslipActivity : ComponentActivity(), Projection {
             }
         }
 
-        PhoneMirror.onStartRequested = { runOnUiThread { requestCapture() } }
-        PhoneMirror.onTokenReady = { token -> runOnUiThread { showMirror(token) } }
-        PhoneMirror.onEnded = {
-            runOnUiThread {
-                mirrorShellTouch.stop()
-                showCarUi()
-                // The mirror had the encoder's Surface a moment ago and may not have let go yet.
-                screenProjector?.reconnectSurfaceSoon()
-            }
-        }
+        PhoneMirror.onStartRequested = { runOnUiThread { askCaptureConsent() } }
         CarAudio.appContext = applicationContext
         CarAudio.onConsentRequested = { runOnUiThread { requestAudioCapture() } }
 
@@ -317,13 +306,9 @@ class GearslipActivity : ComponentActivity(), Projection {
         runCatching { unregisterReceiver(detachReceiver) }
         runCatching { unregisterReceiver(cablePermissionReceiver) }
         PhoneMirror.onStartRequested = null
-        PhoneMirror.onTokenReady = null
-        PhoneMirror.onEnded = null
         CarAudio.onConsentRequested = null
         CarAudio.release()
         PhoneMirror.requestStop()
-        mirrorShellTouch.stop()
-        shutDownHeldCarServices()
         closeAccessory("Gearslip's screen on the phone closed")
         if (app.seb3thehacker.gearslip.applecar.AppleCarLink.projection === this) {
             app.seb3thehacker.gearslip.applecar.AppleCarLink.projection = null
@@ -373,116 +358,31 @@ class GearslipActivity : ComponentActivity(), Projection {
 
     // --- Phone mirroring ----------------------------------------------------------------
 
-    private fun requestCapture() {
-        if (PhoneMirror.canMirrorAsRoot()) mirrorAsRoot() else askCaptureConsent()
-    }
-
     /**
-     * Root Shizuku makes the mirror itself, as a secure display, so apps that block screenshots
-     * show on the car too. Anything going wrong lands back on the car UI and the usual consent.
+     * The phone's consent to copy its screen, asked for by the car's mirror screen. Root Shizuku
+     * mirrors without asking, and the car screen tries that first.
      */
-    private fun mirrorAsRoot() {
-        val target = surface ?: return
-        releaseCarScreenForMirror()
-        PhoneMirror.beginAsRoot(this, target, frameWidth, frameHeight, frameDensity) { ok ->
-            if (ok) {
-                mirrorShellTouch.start(this)
-                PhoneMirror.launchPending(this)
-            } else {
-                showCarUi()
-                // The failed mirror may have held the Surface for a moment.
-                screenProjector?.reconnectSurfaceSoon()
-                if (surface != null) askCaptureConsent()
-            }
-        }
-    }
-
     private fun askCaptureConsent() {
         val manager = getSystemService(MediaProjectionManager::class.java)
-        // The whole screen, so the dialog doesn't make the driver pick an app again after
-        // tapping one in the car.
+        // The whole screen, so the dialog doesn't make the driver pick an app.
         val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
         } else {
             manager.createScreenCaptureIntent()
         }
         runCatching { captureConsent.launch(intent) }
-            .onFailure { GearslipLog.e("could not ask for screen capture", it) }
-    }
-
-    /** A Surface has a single producer, so our own display must go before the mirror arrives. */
-    private fun showMirror(token: MediaProjection) {
-        val target = surface ?: return
-        releaseCarScreenForMirror()
-        PhoneMirror.begin(token, target, frameWidth, frameHeight, frameDensity)
-        if (PhoneMirror.active.value) {
-            mirrorShellTouch.start(this)
-            PhoneMirror.launchPending(this)
-        } else {
-            showCarUi()
-        }
-    }
-
-    /** Our own display lets go of the Surface; the car's music, map and calls carry on behind the mirror. */
-    private fun releaseCarScreenForMirror() {
-        if (screenProjector != null) {
-            app.seb3thehacker.gearslip.car.CarServices.handingOver = true
-            carServicesHeldForMirror = true
-        }
-        screenProjector?.stop()
-        screenProjector = null
-    }
-
-    /** Every finger onto the mirrored phone, when Shizuku is there to inject them. */
-    private val mirrorShellTouch = app.seb3thehacker.gearslip.mirror.MirrorShellTouch()
-
-    /**
-     * The car screen went for screen sharing and left the car's services running for its return.
-     * If the car leaves before then, nothing on screen is left to shut them down but us.
-     */
-    private var carServicesHeldForMirror = false
-
-    private fun shutDownHeldCarServices() {
-        app.seb3thehacker.gearslip.car.CarServices.handingOver = false
-        if (!carServicesHeldForMirror) return
-        carServicesHeldForMirror = false
-        app.seb3thehacker.gearslip.car.CarServices.shutdown()
+            .onFailure {
+                GearslipLog.e("could not ask for screen capture", it)
+                PhoneMirror.declined()
+            }
     }
 
     private fun showCarUi() {
         val target = surface ?: return
         if (screenProjector != null) return
-        // The new car screen takes the running services back over, and shuts them down itself.
-        app.seb3thehacker.gearslip.car.CarServices.handingOver = false
-        carServicesHeldForMirror = false
         val projector = ScreenProjector(this).also { screenProjector = it }
-        // The frame's density, not frameDensity: that stays the car's own, for the phone mirror.
+        // The car UI draws at the frame's density, as the car environment has it.
         projector.start(target, frameWidth, frameHeight, CarEnvironment.frame.value.densityDpi, frameRate) { CarUi() }
-    }
-
-    /**
-     * Sends a head-unit touch to the phone. Anything landing on the mirror's letterbox padding
-     * maps to nothing on the phone and is dropped rather than clamped onto a screen edge.
-     */
-    private fun relayTouch(action: Int, x: Float, y: Float) {
-        val point = PhoneMirror.mapToPhone(this, x, y)
-        if (action != MotionEvent.ACTION_MOVE) {
-            val size = PhoneMirror.phoneSize(this)
-            val where = point?.let { "(${it.x.toInt()},${it.y.toInt()})" } ?: "the bars"
-            GearslipLog.i("mirror touch $action at (${x.toInt()},${y.toInt()}) -> $where on a ${size?.x}x${size?.y} phone, relay ${if (TouchRelayService.enabled) "on" else "off"}")
-        }
-        if (point == null) {
-            // The letterbox bars belong to no window, which makes them a safe way back: a tap
-            // on the padding leaves the mirror and returns the car to Gearslip's own UI.
-            if (action == MotionEvent.ACTION_UP) PhoneMirror.requestStop()
-            return
-        }
-        val relay = TouchRelayService.instance ?: return
-        when (action) {
-            MotionEvent.ACTION_DOWN -> relay.down(point.x, point.y)
-            MotionEvent.ACTION_MOVE -> relay.move(point.x, point.y)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> relay.up(point.x, point.y)
-        }
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -794,7 +694,6 @@ class GearslipActivity : ComponentActivity(), Projection {
             this.surface = surface
             frameWidth = width
             frameHeight = height
-            frameDensity = densityDpi
             this.frameRate = frameRate
             CarEnvironment.frameRate = frameRate
             CarEnvironment.setDisplay(width, height, densityDpi)
@@ -816,15 +715,8 @@ class GearslipActivity : ComponentActivity(), Projection {
         touchDrainPosted.set(false)
         while (true) {
             val touch = pendingTouches.poll() ?: break
-            if (PhoneMirror.active.value) {
-                // Every finger through Shizuku when it's there; the accessibility relay replays
-                // one touch at a time, so without it the mirror follows the first finger only.
-                if (!mirrorShellTouch.handle(this, touch.action, touch.actionIndex, touch.points)) {
-                    touch.points.firstOrNull()?.let { relayTouch(touch.action, it.x, it.y) }
-                }
-            } else {
-                screenProjector?.dispatchTouch(touch.action, touch.actionIndex, touch.points, touch.eventTime)
-            }
+            // The phone mirror is a car screen too: its touches reach it through the car UI.
+            screenProjector?.dispatchTouch(touch.action, touch.actionIndex, touch.points, touch.eventTime)
         }
     }
 
@@ -849,8 +741,6 @@ class GearslipActivity : ComponentActivity(), Projection {
             app.seb3thehacker.gearslip.car.CarKeys.focusSink = null
             screenProjector?.stop()
             screenProjector = null
-            // The car left while screen sharing had its picture: no car screen to do this.
-            shutDownHeldCarServices()
             surface = null
             CarEnvironment.stop()
         }

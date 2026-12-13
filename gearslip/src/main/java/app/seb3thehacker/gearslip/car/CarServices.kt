@@ -355,14 +355,6 @@ object CarServices {
         return playing
     }
 
-    /**
-     * The car screen is going, but only to hand the car's picture to screen sharing, with the
-     * car still there. Its going then leaves everything running: shutting down here stopped the
-     * phone's sound reaching the car the moment screen sharing opened, and dropped the music app
-     * and the map with it. Whoever sets this shuts down later, if the car leaves meanwhile.
-     */
-    @Volatile var handingOver = false
-
     /** The car went away: nothing should keep running for a screen that no longer exists. */
     fun shutdown() {
         context?.let { app.seb3thehacker.gearslip.notify.CarMotion.stop(it) }

@@ -11,18 +11,18 @@ import app.seb3thehacker.gearslip.shizuku.ShellBridge
 import app.seb3thehacker.gearslip.shizuku.ShizukuSetup
 
 /**
- * Screen-sharing touches through Shizuku: every finger the car reports, as one real touch on the
- * phone's own screen, so pinching, rotating and two-finger scrolling work as they do by hand.
+ * Touches on the mirror, carried onto the phone's own screen. Coordinates come in as the mirror's
+ * Surface has them and are moved onto the phone with [PhoneMirror.letterbox].
  *
- * The accessibility relay ([TouchRelayService]) can only replay one finger, as a path traced in
- * short pieces. The shell may inject input events outright, the way `adb shell input` does, so
- * here the car's own touch is handed on whole, with only its coordinates moved from the car
- * frame onto the phone.
+ * Through Shizuku, every finger the car reports goes over as one real touch, so pinching,
+ * rotating and two-finger scrolling work as they do by hand: the shell may inject input events
+ * outright, the way `adb shell input` does. Without it, the accessibility relay
+ * ([TouchRelayService]) replays the first finger, as a path traced in short pieces.
  *
- * Which way a gesture goes is settled when its first finger lands: through the shell when it's
- * connected, otherwise through the relay, and never a mix of the two within one gesture.
+ * Which way a gesture goes is settled when its first finger lands, and never mixed within one.
+ * A gesture that starts on the padding beside the phone's picture reaches nothing.
  */
-internal class MirrorShellTouch {
+internal class MirrorTouch {
 
     private val log = GearslipLog.tagged("mirror-touch")
 
@@ -31,8 +31,8 @@ internal class MirrorShellTouch {
     /** The gesture in progress goes through the shell. */
     private var viaShell = false
 
-    /** The gesture in progress began on the letterbox bars, which leave the mirror on lift. */
-    private var onBars = false
+    /** The gesture in progress began on the padding beside the phone's picture. */
+    private var onPadding = false
 
     private var downTime = 0L
 
@@ -48,45 +48,40 @@ internal class MirrorShellTouch {
         if (!holding) return
         holding = false
         viaShell = false
-        onBars = false
+        onPadding = false
         ShellBridge.release()
     }
 
-    /**
-     * Takes a car touch while mirroring. Returns false when this gesture isn't going through the
-     * shell, for the caller to hand it to the one-finger relay instead.
-     */
-    fun handle(context: Context, action: Int, actionIndex: Int, points: List<TouchPoint>): Boolean {
-        if (points.isEmpty()) return viaShell
+    /** A touch on the mirror. [action] is already masked; [points] hold every finger down. */
+    fun handle(context: Context, action: Int, actionIndex: Int, points: List<TouchPoint>) {
+        if (points.isEmpty()) return
         if (action == MotionEvent.ACTION_DOWN) {
+            val first = points[0]
+            onPadding = PhoneMirror.mapToPhone(context, first.x, first.y) == null
             viaShell = holding && ShellBridge.connected
-            if (!viaShell) {
+            downTime = SystemClock.uptimeMillis()
+            if (onPadding) {
+                log.i("finger down beside the phone's picture - ignored")
+            } else if (viaShell) {
+                log.i("${points.size} finger(s) down through the shell")
+            } else {
                 log.i("one finger through the relay: shell ${if (holding) "held but not connected yet" else "not held"}, Shizuku ${ShizukuSetup.state.value.name.lowercase()}")
                 // Shizuku came up after mirroring began: hold the shell now, for the next gesture.
                 start(context)
-                return false
             }
-            val first = points[0]
-            onBars = PhoneMirror.mapToPhone(context, first.x, first.y) == null
-            downTime = SystemClock.uptimeMillis()
-            log.i("${points.size} finger(s) down through the shell${if (onBars) ", on the bars" else ""}")
         }
-        if (!viaShell) return false
+        if (onPadding) return
+        if (viaShell) inject(context, action, actionIndex, points) else relay(context, action, points[0])
+    }
 
-        if (onBars) {
-            // Nothing on the phone hears a gesture that began on the bars; lifting it leaves.
-            if (action == MotionEvent.ACTION_UP) PhoneMirror.requestStop()
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) onBars = false
-            return true
-        }
-
-        val phone = PhoneMirror.phoneSize(context) ?: return true
+    private fun inject(context: Context, action: Int, actionIndex: Int, points: List<TouchPoint>) {
+        val phone = PhoneMirror.phoneSize(context) ?: return
         val (frameW, frameH) = PhoneMirror.frameSize
-        // A later finger straying onto the bars is held at the screen's edge rather than dropped,
-        // so the phone sees the same fingers the car does.
+        // A later finger straying onto the padding is held at the screen's edge rather than
+        // dropped, so the phone sees the same fingers the car does.
         val mapped = points.map {
             PhoneMirror.letterbox(frameW, frameH, phone.x.toFloat(), phone.y.toFloat(), it.x, it.y, clamp = true)
-                ?: return true
+                ?: return
         }
         val properties = Array(points.size) { i ->
             MotionEvent.PointerProperties().apply {
@@ -114,7 +109,20 @@ internal class MirrorShellTouch {
         // The call is one-way, so the event is copied out before it returns and ours can go.
         ShellBridge.now { it.injectMotion(event, Display.DEFAULT_DISPLAY) }
         event.recycle()
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) viaShell = false
-        return true
+    }
+
+    /** The first finger only: the relay replays one touch at a time. */
+    private fun relay(context: Context, action: Int, finger: TouchPoint) {
+        val relay = TouchRelayService.instance ?: return
+        // Clamped like the shell's: a drag that leaves the picture ends on its edge.
+        val (frameW, frameH) = PhoneMirror.frameSize
+        val phone = PhoneMirror.phoneSize(context) ?: return
+        val (x, y) = PhoneMirror.letterbox(frameW, frameH, phone.x.toFloat(), phone.y.toFloat(), finger.x, finger.y, clamp = true)
+            ?: return
+        when (action) {
+            MotionEvent.ACTION_DOWN -> relay.down(x, y)
+            MotionEvent.ACTION_MOVE -> relay.move(x, y)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> relay.up(x, y)
+        }
     }
 }

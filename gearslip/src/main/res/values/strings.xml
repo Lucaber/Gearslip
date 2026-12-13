@@ -911,6 +911,7 @@
     <string name="call_ringing">Already ringing out loud - answer here, or let it ring.</string>
 
     <!-- Screen sharing -->
+    <string name="mirror_asking">Allow screen sharing on the phone to show it here.</string>
     <string name="phoneapps_touch_off">Touch is off. Enable Gearslip under Settings &gt; Accessibility on the phone.</string>
 
     <!-- What's new in the car -->

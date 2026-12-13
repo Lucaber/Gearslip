@@ -115,8 +115,9 @@ object DrivingLock {
 
     fun init(appContext: Context) {
         context = appContext.applicationContext
-        // The phone mirror takes the whole frame, so no cover can show over it: the lock ends
-        // the mirror instead, and the cover shows over the screen it came from.
+        // The lock ends the phone mirror rather than covering it, so nothing keeps the phone's
+        // screen live underneath; its car screen goes back, and the cover shows over the one
+        // it came from.
         if (mirrorWatch?.isActive != true) {
             mirrorWatch = scope.launch {
                 kotlinx.coroutines.flow.combine(DrivingState.state, unlockFlow, app.seb3thehacker.gearslip.mirror.PhoneMirror.active) { _, _, mirroring ->
@@ -138,7 +139,7 @@ object DrivingLock {
      * activity. A video app never unlocks.
      */
     fun tierFor(context: Context, id: String): Tier? = when {
-        id == "web" -> Tier.DOUBLE
+        id == "web" || id == MIRROR_ID -> Tier.DOUBLE
         id.startsWith(NATIVE_APP_PREFIX) -> phoneAppTier(context, id.removePrefix(NATIVE_APP_PREFIX))
         else -> null
     }

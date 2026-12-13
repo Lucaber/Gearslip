@@ -41,7 +41,11 @@ object CarApps {
         },
     )
 
-    fun find(id: String): CarApp? = all.firstOrNull { it.id == id } ?: nativeApp(id) ?: gearslipApp(id)
+    fun find(id: String): CarApp? = all.firstOrNull { it.id == id } ?: mirror(id) ?: nativeApp(id) ?: gearslipApp(id)
+
+    /** The phone's screen, opened from Screen sharing; not a launcher tile of its own. */
+    private fun mirror(id: String): CarApp? = if (id != MIRROR_ID) null else
+        CarApp(MIRROR_ID, "Screen sharing", R.string.app_screen_sharing, Icons.Filled.Share) { PhoneMirrorScreen() }
 
     /** A phone app shown through Shizuku, known by [NATIVE_APP_PREFIX] and its package (issue #124). */
     private fun nativeApp(id: String): CarApp? {

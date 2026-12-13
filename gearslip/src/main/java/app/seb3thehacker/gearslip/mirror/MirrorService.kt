@@ -30,6 +30,13 @@ class MirrorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // The driver's Stop in the notification: the mirror ends, and the car screen with it.
+            Handler(Looper.getMainLooper()).post { PhoneMirror.end() }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RELEASE) {
+            // PhoneMirror let go itself; nothing to tell it.
             stopSelf()
             return START_NOT_STICKY
         }
@@ -58,17 +65,9 @@ class MirrorService : Service() {
             return START_NOT_STICKY
         }
 
-        // The session owns the encoder Surface, so it performs the swap once a token exists.
-        Handler(Looper.getMainLooper()).post { PhoneMirror.onTokenReady?.invoke(media) }
+        // The car screen's mirror draws with it once its Surface is ready.
+        Handler(Looper.getMainLooper()).post { PhoneMirror.tokenArrived(media) }
         return START_NOT_STICKY
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        Handler(Looper.getMainLooper()).post {
-            PhoneMirror.end()
-            PhoneMirror.onEnded?.invoke()
-        }
     }
 
     private fun notification(): Notification {
@@ -94,6 +93,7 @@ class MirrorService : Service() {
         private const val CHANNEL = "gearslip_mirror"
         private const val NOTIFICATION_ID = 42
         private const val ACTION_STOP = "app.seb3thehacker.gearslip.STOP_MIRROR"
+        private const val ACTION_RELEASE = "app.seb3thehacker.gearslip.RELEASE_MIRROR"
         private const val EXTRA_RESULT_CODE = "resultCode"
         private const val EXTRA_RESULT_DATA = "resultData"
 
@@ -109,9 +109,11 @@ class MirrorService : Service() {
             )
         }
 
+        /** [PhoneMirror] has let go of the capture: the service and its notification can go. */
         fun stop() {
             val context = appContext ?: return
-            context.startService(Intent(context, MirrorService::class.java).setAction(ACTION_STOP))
+            runCatching { context.startService(Intent(context, MirrorService::class.java).setAction(ACTION_RELEASE)) }
+                .onFailure { GearslipLog.w("mirror: couldn't stop the capture service (${it.message})") }
         }
     }
 }
