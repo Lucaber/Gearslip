@@ -60,6 +60,20 @@ fun NativePhoneAppScreen(packageName: String) {
         }
     }
 
+    // The knob moves around the app, as on the shared phone screen: Tab, Shift+Tab, Enter,
+    // arrows. Back stays the app's own, walking its screens as below, so the knob never takes it.
+    // Read from the key thread, so the display id is kept where it can see it.
+    val knobDisplay = remember { java.util.concurrent.atomic.AtomicInteger(-1) }
+    DisposableEffect(displayId) {
+        knobDisplay.set(displayId)
+        onDispose { }
+    }
+    DisposableEffect(Unit) {
+        val knob = PhoneKnob(display = knobDisplay::get, backToCar = false)
+        CarKeys.knobTaker = knob
+        onDispose { if (CarKeys.knobTaker === knob) CarKeys.knobTaker = null }
+    }
+
     // Back walks the app's own screens; once it has gone back past its first one, the display
     // is empty and Back leaves for the launcher like anywhere else.
     DisposableEffect(displayId) {
