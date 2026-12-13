@@ -51,6 +51,8 @@ class ShellService() : IShellService.Stub() {
 
     override fun run(command: String): Int = exec(command).first
 
+    override fun output(command: String): String = exec(command).second
+
     @SuppressLint("WrongConstant")
     override fun createDisplay(surface: Surface, width: Int, height: Int, densityDpi: Int): Int {
         val base = context ?: return -1

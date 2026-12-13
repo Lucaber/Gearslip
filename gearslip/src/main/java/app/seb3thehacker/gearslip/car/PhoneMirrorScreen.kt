@@ -31,6 +31,7 @@ import app.seb3thehacker.gearslip.R
 import app.seb3thehacker.gearslip.TouchPoint
 import app.seb3thehacker.gearslip.mirror.MirrorTouch
 import app.seb3thehacker.gearslip.mirror.PhoneMirror
+import app.seb3thehacker.gearslip.mirror.PhoneScreenFit
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 
@@ -59,8 +60,10 @@ fun PhoneMirrorScreen() {
     var target by remember { mutableStateOf<MirrorTarget?>(null) }
     val touch = remember { MirrorTouch() }
 
-    fun live() {
+    fun live(t: MirrorTarget) {
         touch.start(context)
+        // The phone takes the panel's shape, so the copy fills it.
+        PhoneScreenFit.fit(context, t.width, t.height)
         PhoneMirror.launchPending(context)
     }
 
@@ -83,7 +86,7 @@ fun PhoneMirrorScreen() {
         val t = target ?: return@LaunchedEffect
         if (PhoneMirror.canMirrorAsRoot()) {
             PhoneMirror.beginAsRoot(context, t.surface, t.width, t.height, density) { ok ->
-                if (ok) live() else PhoneMirror.requestStart()
+                if (ok) live(t) else PhoneMirror.requestStart()
             }
         } else {
             PhoneMirror.requestStart()
@@ -94,7 +97,7 @@ fun PhoneMirrorScreen() {
     LaunchedEffect(target, token) {
         val t = target ?: return@LaunchedEffect
         val consent = token ?: return@LaunchedEffect
-        if (PhoneMirror.begin(consent, t.surface, t.width, t.height, density)) live()
+        if (PhoneMirror.begin(consent, t.surface, t.width, t.height, density)) live(t)
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {

@@ -231,6 +231,8 @@ object PhoneMirror {
 
     /** Lets go of the mirror and everything it holds. */
     fun end() {
+        // Before anything else, so the phone gets its own size back on every way out.
+        PhoneScreenFit.restore()
         releaseDisplays()
         val unused = _token.value
         _token.value = null

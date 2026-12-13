@@ -86,6 +86,8 @@ object ShizukuSetup {
         }
         if (now != _state.value) log.i("Shizuku is now ${now.name.lowercase().replace('_', ' ')}")
         _state.value = now
+        // A size left behind by a Gearslip or Shizuku that died while the phone was shared.
+        if (now == State.READY) main.post { app.seb3thehacker.gearslip.mirror.PhoneScreenFit.recover(context) }
     }
 
     /** The button: asks Shizuku for permission if needed, then does both steps. */

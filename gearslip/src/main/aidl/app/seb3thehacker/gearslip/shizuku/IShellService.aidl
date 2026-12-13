@@ -60,4 +60,8 @@ interface IShellService {
     // (FLAG_SECURE) show instead of going black. Only works when Shizuku runs as root: the shell
     // user may not capture secure content. Returns the display's id for releaseDisplay, or -1.
     int createMirror(in Surface surface, int width, int height, int densityDpi) = 17;
+
+    // Runs a shell command and returns what it printed, stdout and stderr together. Only
+    // Gearslip's own fixed commands.
+    String output(String command) = 18;
 }
