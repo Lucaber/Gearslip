@@ -58,6 +58,7 @@ fun CarSettingsScreen() {
     val night by CarSettings.nightMode.collectAsState()
     val units by CarSettings.units.collectAsState()
     val navBar by CarSettings.navBarMode.collectAsState()
+    val mirrorHidesNavBar by CarSettings.mirrorHidesNavBar.collectAsState()
     val screenSize by CarSettings.screenSize.collectAsState()
     val screenFit by CarSettings.screenFit.collectAsState()
     val whatsNew by CarSettings.whatsNewAfterUpdates.collectAsState()
@@ -187,6 +188,11 @@ fun CarSettingsScreen() {
                             ),
                             navBar,
                         ) { CarSettings.setNavBarMode(it) }
+                    }
+                    item {
+                        SwitchRow(stringResource(R.string.car_mirror_hide_nav_bar), stringResource(R.string.car_mirror_hide_nav_bar_note), mirrorHidesNavBar) {
+                            CarSettings.setMirrorHidesNavBar(it)
+                        }
                     }
                     item {
                         SwitchRow(stringResource(R.string.car_app_colors), stringResource(R.string.car_app_colors_note), appColors) { CarSettings.setAppColors(it) }

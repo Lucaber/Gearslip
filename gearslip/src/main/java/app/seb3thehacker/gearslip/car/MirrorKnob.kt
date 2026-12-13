@@ -20,12 +20,13 @@ import app.seb3thehacker.gearslip.shizuku.ShellBridge
  * The nav bar stays reachable: once the knob has been used, Back hands it to Gearslip's own car
  * screen ([toCar]), where it moves along the nav bar as anywhere else, and Back from there leaves
  * screen sharing as before. Turning back onto the phone's picture hands the knob to the phone
- * again ([toPhone]). Left untouched, the knob changes nothing: Back leaves straight away.
+ * again ([toPhone]). Left untouched, the knob changes nothing: Back leaves straight away. So does
+ * it without a nav bar to hand over to ([navBar] false: the driver hid it while sharing).
  *
  * It lets go when a card with buttons of its own comes up over the car screen, as [MapKnob]
  * does, and without Shizuku's shell, so the knob always moves something.
  */
-internal class MirrorKnob(private val toCar: () -> Unit) : CarKeys.KnobTaker {
+internal class MirrorKnob(private val navBar: Boolean, private val toCar: () -> Unit) : CarKeys.KnobTaker {
 
     private val log = GearslipLog.tagged("mirror-knob")
     private val main = Handler(Looper.getMainLooper())
@@ -68,7 +69,7 @@ internal class MirrorKnob(private val toCar: () -> Unit) : CarKeys.KnobTaker {
                 send(phoneKey(event.keyCode), KeyEvent.ACTION_DOWN)
             }
             CarKeys.KnobEvent.Back -> {
-                if (!used) return false
+                if (!used || !navBar) return false
                 onPhone = false
                 log.i("Back: the knob moves to the nav bar")
                 main.post(toCar)

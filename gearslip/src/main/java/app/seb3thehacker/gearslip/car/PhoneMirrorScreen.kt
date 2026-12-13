@@ -90,7 +90,8 @@ fun PhoneMirrorScreen() {
     val pictureFocus = remember { FocusRequester() }
     val handingOver = remember { booleanArrayOf(false) }
     val knob = remember {
-        MirrorKnob(toCar = {
+        // As CarUi took it when this screen opened.
+        MirrorKnob(navBar = !CarSettings.mirrorHidesNavBar.value, toCar = {
             // From the picture, the next stop is the nav bar. Focused first so the move starts
             // here rather than from wherever focus last was; the knob isn't the phone's meanwhile.
             handingOver[0] = true

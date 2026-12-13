@@ -281,6 +281,11 @@ fun CarUi() {
                 val homeInset = if (barShown) NAV_BAR_HEIGHT else 0.dp
                 // Only the screen that asked: going Home or anywhere else ends it.
                 val fullscreen = CarFullscreen.active && screen != CarScreen.Home
+                // Screen sharing without the nav bar, when the driver chose that. Taken as the
+                // screen opens: switching mid-session would resize the picture under the mirror.
+                val bareMirror = remember(screen) {
+                    screen is CarScreen.App && screen.id == MIRROR_ID && CarSettings.mirrorHidesNavBar.value
+                }
                 BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
                 CompositionLocalProvider(LocalShortScreen provides (maxHeight < SHORT_SCREEN_HEIGHT)) {
                 Column(Modifier.fillMaxSize()) {
@@ -337,7 +342,7 @@ fun CarUi() {
                                     )
                                     // The bar never hides here, so keep the screen clear of it. The
                                     // player runs on under the see-through bar and keeps clear itself.
-                                    .padding(bottom = if (!keyboardVisible && !fullscreen && shown != CarScreen.Media) NAV_BAR_HEIGHT else 0.dp)
+                                    .padding(bottom = if (!keyboardVisible && !fullscreen && !bareMirror && shown != CarScreen.Media) NAV_BAR_HEIGHT else 0.dp)
                                     // Keeps touches that miss this screen's controls off the map.
                                     .pointerInput(Unit) { detectTapGestures { } },
                             ) {
@@ -392,7 +397,12 @@ fun CarUi() {
                         }
                         run {
                             androidx.compose.animation.AnimatedVisibility(
-                                if (fullscreen) CarFullscreen.revealed || onCall else barShown,
+                                when {
+                                    fullscreen -> CarFullscreen.revealed || onCall
+                                    // Over the picture, only for a call's End and Mute.
+                                    bareMirror -> onCall
+                                    else -> barShown
+                                },
                                 Modifier.align(Alignment.BottomCenter),
                                 enter = androidx.compose.animation.slideInVertically { it },
                                 exit = androidx.compose.animation.slideOutVertically { it },

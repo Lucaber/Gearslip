@@ -514,6 +514,7 @@ val appColors by CarSettings.appColors.collectAsState()
     val carSensors by CarSettings.carSensorsEnabled.collectAsState()
     val adaptiveVideo by CarSettings.adaptiveVideoEnabled.collectAsState()
     val clusterVideo by CarSettings.clusterVideoEnabled.collectAsState()
+    val mirrorHidesNavBar by CarSettings.mirrorHidesNavBar.collectAsState()
     val videoQuality by CarSettings.videoQuality.collectAsState()
     val touchScale by CarSettings.touchScale.collectAsState()
     val speechServer by CarSettings.speechServer.collectAsState()
@@ -566,6 +567,13 @@ val appColors by CarSettings.appColors.collectAsState()
         }
         CarGroup.NAV_BAR -> {
             Choice(stringResource(R.string.car_nav_bar), navBarChoices(), navBar, CarSettings::setNavBarMode)
+            SettingsDivider()
+            Toggle(
+                stringResource(R.string.car_mirror_hide_nav_bar),
+                mirrorHidesNavBar,
+                CarSettings::setMirrorHidesNavBar,
+                note = stringResource(R.string.car_mirror_hide_nav_bar_note),
+            )
             SettingsDivider()
             Toggle(stringResource(R.string.car_app_colors), appColors, CarSettings::setAppColors, note = stringResource(R.string.car_app_colors_note))
             SettingsDivider()

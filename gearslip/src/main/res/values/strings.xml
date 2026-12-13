@@ -1277,4 +1277,6 @@
     <string name="driving_lock_off_warning_body">Everything on the car screen will work while driving, including video, typing and screen sharing. The driver must never use it while driving. Using a screen while driving is dangerous and against the law in many places. You turn this off at your own risk.</string>
     <string name="driving_lock_off_warning_confirm">Turn off</string>
     <string name="summary_driving_lock_off">Driving lock off</string>
+    <string name="car_mirror_hide_nav_bar">Hide the nav bar while sharing the screen</string>
+    <string name="car_mirror_hide_nav_bar_note">The phone gets the whole car screen. Four fingers on the picture, or the car\'s Back button, end screen sharing. A call still shows the bar. Applies the next time you share.</string>
 </resources>
