@@ -374,6 +374,30 @@ class GearslipActivity : ComponentActivity(), Projection {
     // --- Phone mirroring ----------------------------------------------------------------
 
     private fun requestCapture() {
+        if (PhoneMirror.canMirrorAsRoot()) mirrorAsRoot() else askCaptureConsent()
+    }
+
+    /**
+     * Root Shizuku makes the mirror itself, as a secure display, so apps that block screenshots
+     * show on the car too. Anything going wrong lands back on the car UI and the usual consent.
+     */
+    private fun mirrorAsRoot() {
+        val target = surface ?: return
+        releaseCarScreenForMirror()
+        PhoneMirror.beginAsRoot(this, target, frameWidth, frameHeight, frameDensity) { ok ->
+            if (ok) {
+                mirrorShellTouch.start(this)
+                PhoneMirror.launchPending(this)
+            } else {
+                showCarUi()
+                // The failed mirror may have held the Surface for a moment.
+                screenProjector?.reconnectSurfaceSoon()
+                if (surface != null) askCaptureConsent()
+            }
+        }
+    }
+
+    private fun askCaptureConsent() {
         val manager = getSystemService(MediaProjectionManager::class.java)
         // The whole screen, so the dialog doesn't make the driver pick an app again after
         // tapping one in the car.
@@ -389,13 +413,7 @@ class GearslipActivity : ComponentActivity(), Projection {
     /** A Surface has a single producer, so our own display must go before the mirror arrives. */
     private fun showMirror(token: MediaProjection) {
         val target = surface ?: return
-        // The car is still here: its music, map and calls carry on behind the mirror.
-        if (screenProjector != null) {
-            app.seb3thehacker.gearslip.car.CarServices.handingOver = true
-            carServicesHeldForMirror = true
-        }
-        screenProjector?.stop()
-        screenProjector = null
+        releaseCarScreenForMirror()
         PhoneMirror.begin(token, target, frameWidth, frameHeight, frameDensity)
         if (PhoneMirror.active.value) {
             mirrorShellTouch.start(this)
@@ -403,6 +421,16 @@ class GearslipActivity : ComponentActivity(), Projection {
         } else {
             showCarUi()
         }
+    }
+
+    /** Our own display lets go of the Surface; the car's music, map and calls carry on behind the mirror. */
+    private fun releaseCarScreenForMirror() {
+        if (screenProjector != null) {
+            app.seb3thehacker.gearslip.car.CarServices.handingOver = true
+            carServicesHeldForMirror = true
+        }
+        screenProjector?.stop()
+        screenProjector = null
     }
 
     /** Every finger onto the mirrored phone, when Shizuku is there to inject them. */

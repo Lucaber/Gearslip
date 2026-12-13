@@ -68,6 +68,44 @@ class ShellService() : IShellService.Stub() {
         }
     }
 
+    /**
+     * Mirrors the phone's screen with the secure flag on, which lets windows marked FLAG_SECURE
+     * (banking, password managers, some messengers) draw into it instead of going black. Android
+     * reserves that for holders of CAPTURE_SECURE_VIDEO_OUTPUT, which the shell user lacks and
+     * root passes, so this only runs when Shizuku was started as root. Auto-mirror without a
+     * MediaProjection token likewise needs CAPTURE_VIDEO_OUTPUT, so no consent dialog appears.
+     */
+    override fun createMirror(surface: Surface, width: Int, height: Int, densityDpi: Int): Int {
+        if (android.os.Process.myUid() != ROOT_UID) {
+            System.err.println("gearslip shell: createMirror needs root, running as ${android.os.Process.myUid()}")
+            return -1
+        }
+        val base = context ?: return -1
+        return runCatching {
+            // Root has no package of its own; the display service lets root through on any name.
+            val manager = DisplayManager::class.java.getDeclaredConstructor(Context::class.java)
+                .apply { isAccessible = true }
+                .newInstance(ShellContext(base))
+            val display = manager.createVirtualDisplay("gearslip-mirror", width, height, densityDpi, surface, MIRROR_FLAGS)
+            val id = display.display.displayId
+            synchronized(displays) { displays[id] = display }
+            // Gearslip's car screen had this Surface a moment ago and SurfaceFlinger may not have
+            // let it go yet, which leaves the car's picture frozen. Reconnect once it surely has,
+            // as SurfaceHandover does in the app.
+            Thread {
+                Thread.sleep(250)
+                if (synchronized(displays) { displays[id] } !== display || !surface.isValid) return@Thread
+                runCatching { display.surface = null }
+                Thread.sleep(50)
+                if (synchronized(displays) { displays[id] } === display && surface.isValid) runCatching { display.surface = surface }
+            }.start()
+            id
+        }.getOrElse {
+            System.err.println("gearslip shell: createMirror failed: $it")
+            -1
+        }
+    }
+
     override fun launch(component: String, displayId: Int): Int =
         exec("am start --display $displayId -f 0x10000000 -n ${quote(component)}").first
 
@@ -388,5 +426,11 @@ class ShellService() : IShellService.Stub() {
         // group, always unlocked, and no touch feedback.
         const val DISPLAY_FLAGS = (1 shl 0) or (1 shl 3) or (1 shl 6) or (1 shl 7) or (1 shl 8) or
             (1 shl 10) or (1 shl 11) or (1 shl 12) or (1 shl 13)
+
+        const val ROOT_UID = 0
+
+        /** A copy of the phone's display that secure windows may draw into. */
+        const val MIRROR_FLAGS = DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
     }
 }

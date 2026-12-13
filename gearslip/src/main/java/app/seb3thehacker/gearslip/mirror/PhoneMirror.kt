@@ -5,13 +5,18 @@ import android.graphics.Point
 import android.graphics.PointF
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjection
 import android.view.Display
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import app.seb3thehacker.gearslip.GearslipLog
+import app.seb3thehacker.gearslip.shizuku.ShellBridge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import rikka.shizuku.Shizuku
 
 /**
  * Mirrors the phone's screen into the head unit's video stream.
@@ -25,6 +30,11 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * The MediaProjection token is produced by [MirrorService], because Android only hands one
  * over while a foreground service of type mediaProjection is running.
+ *
+ * When Shizuku runs as root there is a second way in, tried first: the shell service makes the
+ * copy itself, as a secure display ([beginAsRoot]). Apps that block screenshots with FLAG_SECURE
+ * show on the car instead of a black screen, and no consent is asked. MediaProjection can never
+ * capture those windows, whatever the app holds.
  */
 object PhoneMirror {
 
@@ -51,7 +61,77 @@ object PhoneMirror {
         onStartRequested?.invoke()
     }
 
-    fun requestStop() = MirrorService.stop()
+    fun requestStop() {
+        if (!viaShell) return MirrorService.stop()
+        // No service to wind down: end now, and hand the car back once the caller is done with
+        // its own teardown (on a session end that clears the Surface, and nothing is redrawn).
+        end()
+        main.post { onEnded?.invoke() }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The shell's mirror display, or -1. */
+    private var shellDisplay = -1
+
+    /** Holding [ShellBridge] for a root mirror, live or still being made. */
+    private var viaShell = false
+
+    /** Bumped by [end], so a root mirror that arrives after it is thrown away. */
+    private var generation = 0
+
+    /** Root mirroring failed once; MediaProjection only, until Gearslip restarts. */
+    private var rootFailed = false
+
+    /** Shizuku is up, allowed, and running as root, so [beginAsRoot] can work. */
+    fun canMirrorAsRoot(): Boolean = !rootFailed && runCatching {
+        Shizuku.pingBinder() &&
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED &&
+            Shizuku.getUid() == 0
+    }.getOrDefault(false)
+
+    /**
+     * Points [surface] at the phone's screen through the root shell, as a secure display.
+     * [done] runs on the main thread with whether it worked; on false the caller should fall
+     * back to MediaProjection. It doesn't run at all when [end] came first. Same Surface rule
+     * as [begin]: nothing else may be drawing into it.
+     */
+    fun beginAsRoot(context: Context, surface: Surface, width: Int, height: Int, densityDpi: Int, done: (Boolean) -> Unit) {
+        end()
+        val attempt = generation
+        frameWidth = width
+        frameHeight = height
+        viaShell = true
+        ShellBridge.acquire(context)
+
+        fun fail(why: String) {
+            GearslipLog.w("root mirror unavailable ($why) - using screen capture instead")
+            rootFailed = true
+            end()
+            done(false)
+        }
+
+        // The shell starts in a moment, but if Shizuku died on the way it never does.
+        val timeout = Runnable { if (attempt == generation && shellDisplay < 0) fail("the shell didn't answer") }
+        main.postDelayed(timeout, ROOT_TIMEOUT_MS)
+
+        ShellBridge.call { shell ->
+            val id = runCatching { shell.createMirror(surface, width, height, densityDpi) }.getOrDefault(-1)
+            main.post {
+                if (attempt != generation) {
+                    // Ended, or given up on, while the shell was busy: don't leave it drawing.
+                    if (id >= 0) ShellBridge.call { runCatching { it.releaseDisplay(id) } }
+                    return@post
+                }
+                main.removeCallbacks(timeout)
+                if (id < 0) return@post fail("the shell couldn't make a secure display")
+                shellDisplay = id
+                _active.value = true
+                GearslipLog.i("mirroring the phone into ${width}x$height as root, secure windows included")
+                done(true)
+            }
+        }
+    }
 
     private var pendingLaunch: String? = null
 
@@ -114,12 +194,23 @@ object PhoneMirror {
     }
 
     fun end() {
+        generation++
         runCatching { display?.release() }
         runCatching { media?.stop() }
         display = null
         media = null
+        val id = shellDisplay
+        shellDisplay = -1
+        // Synchronous, so the Surface is free before whatever comes next draws into it.
+        if (id >= 0) ShellBridge.now { runCatching { it.releaseDisplay(id) } }
+        if (viaShell) {
+            viaShell = false
+            ShellBridge.release()
+        }
         _active.value = false
     }
+
+    private const val ROOT_TIMEOUT_MS = 5_000L
 
     /**
      * Maps a head-unit touch in projected coordinates onto the phone's screen.

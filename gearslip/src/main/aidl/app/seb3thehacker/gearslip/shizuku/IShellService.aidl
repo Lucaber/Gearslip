@@ -55,4 +55,9 @@ interface IShellService {
 
     // Why the last startAlerts returned null, or null when it didn't.
     String alertsError() = 16;
+
+    // A secure copy of the phone's own screen drawn into [surface], so apps that block screenshots
+    // (FLAG_SECURE) show instead of going black. Only works when Shizuku runs as root: the shell
+    // user may not capture secure content. Returns the display's id for releaseDisplay, or -1.
+    int createMirror(in Surface surface, int width, int height, int densityDpi) = 17;
 }
