@@ -1,3 +1,58 @@
+> [!NOTE]
+> **This is my personal fork of [Gearslip](https://github.com/twinksoftware/Gearslip).**
+> It isn't an official release and isn't supported by the Gearslip project: report problems
+> with these changes here, not upstream. Everything below the line is upstream's README.
+
+## What this fork adds
+
+### Screen sharing (the phone's own screen on the car)
+
+- **Inside Gearslip's car screen.** The phone's picture is fitted into the part of the screen
+  the car actually shows, with the nav bar beside it, instead of filling the whole video frame
+  and losing its top and bottom on cars that crop the edges. Back and the nav bar leave it, and
+  a tap beside the picture no longer ends sharing.
+- **Share the phone as it is.** The first tile shares the phone's screen without starting an
+  app. Share screen can be pinned to the nav bar with a long press on its tile, and shows there
+  while the phone is shared.
+- **Apps that block screenshots.** With Shizuku started as root, mirroring shows them instead
+  of a black screen, and doesn't ask to share the screen.
+- **Every finger.** With Shizuku, pinch, rotate and two-finger scroll reach the shared app as
+  real touches. Four fingers on the picture leave screen sharing.
+- **Rotary knob.** While the phone is shared, the car's knob moves around it: Tab and
+  Shift+Tab, Enter, and the arrows. It works in phone apps opened through Shizuku too.
+- **Fills the panel.** While shared, the phone takes the panel's shape (`wm size`), so there
+  are no black bars, and it's locked in landscape.
+- **Phone screen.** It stays on instead of going black on the car when its timeout runs out,
+  and its own brightness goes down as far as it goes.
+- **Hide the nav bar.** A switch in the Nav bar settings, on the phone and in the car, gives
+  screen sharing the nav bar's row too; the bar comes back only for a call's End and Mute.
+- **Music keeps playing** when screen sharing opens: the car screen hands over to the mirror
+  without shutting the car's services down.
+
+### Phone apps
+
+- Apps from the launcher's Phone apps section can be pinned to the nav bar with a long press,
+  and one that's open shows there too.
+
+### Sound
+
+- With Shizuku, sound reaches the car at full level whatever the phone's volume is, taken the
+  way Android Auto does. Notification and system sounds go to the directions channel, where the
+  car turns the music down for them. Ringtones, alarms and calls stay on the phone.
+
+### Driving lock
+
+- The driving lock can be turned off as a whole under More, after a warning.
+
+### Fixes to upstream bugs
+
+- Taps on the car reach the shared app when the phone lies in landscape, instead of ending the
+  mirror, and follow the phone as it turns.
+- A tap on the band below the picture no longer switches touch scaling on, which put every
+  later tap a quarter too high and left the nav bar dead.
+
+---
+
 <img src="docs/icon/gearslip-icon.png" alt="Gearslip icon" width="96" height="96">
 
 # Gearslip
