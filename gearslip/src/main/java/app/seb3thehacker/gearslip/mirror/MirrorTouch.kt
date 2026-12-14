@@ -43,6 +43,12 @@ internal class MirrorTouch(private val onFourFingers: () -> Unit) {
     /** Four fingers came down in the gesture in progress: the rest of it goes nowhere. */
     private var leaving = false
 
+    /** The fingers the phone has down, kept to a gesture Android accepts. */
+    private val gesture = InjectedGesture()
+
+    /** Fingers an earlier drive may have left down on the phone were cancelled. */
+    private var unstuck = false
+
     /** Mirroring began: brings the shell up ahead of the first touch, when Shizuku can. */
     fun start(context: Context) {
         if (holding || ShizukuSetup.state.value != ShizukuSetup.State.READY) return
@@ -50,9 +56,10 @@ internal class MirrorTouch(private val onFourFingers: () -> Unit) {
         ShellBridge.acquire(context)
     }
 
-    /** Mirroring ended. */
+    /** Mirroring ended: lifts whatever the phone still has down, so nothing stays pressed. */
     fun stop() {
         if (!holding) return
+        gesture.cancel()?.let(::post)
         holding = false
         viaShell = false
         onPadding = false
@@ -72,6 +79,10 @@ internal class MirrorTouch(private val onFourFingers: () -> Unit) {
                 log.i("finger down beside the phone's picture - ignored")
             } else if (viaShell) {
                 log.i("${points.size} finger(s) down through the shell")
+                if (!unstuck) {
+                    unstuck = true
+                    cancelLeftovers()
+                }
             } else {
                 log.i("one finger through the relay: shell ${if (holding) "held but not connected yet" else "not held"}, Shizuku ${ShizukuSetup.state.value.name.lowercase()}")
                 // Shizuku came up after mirroring began: hold the shell now, for the next gesture.
@@ -87,8 +98,8 @@ internal class MirrorTouch(private val onFourFingers: () -> Unit) {
                 log.i("$EXIT_FINGERS fingers on the picture - leaving screen sharing")
                 if (!onPadding) {
                     if (viaShell) {
-                        // The finger landing now never reached the phone; the others did.
-                        inject(context, MotionEvent.ACTION_CANCEL, 0, points.filterIndexed { i, _ -> i != actionIndex })
+                        // Exactly the fingers the phone has: the one landing now never reached it.
+                        gesture.cancel()?.let(::post)
                     } else {
                         relay(context, MotionEvent.ACTION_CANCEL, points[0])
                     }
@@ -102,14 +113,37 @@ internal class MirrorTouch(private val onFourFingers: () -> Unit) {
     }
 
     private fun inject(context: Context, action: Int, actionIndex: Int, points: List<TouchPoint>) {
-        val phone = PhoneMirror.phoneSize(context) ?: return
+        val phone = PhoneMirror.phoneSize(context)
         val (frameW, frameH) = PhoneMirror.frameSize
         // A later finger straying onto the padding is held at the screen's edge rather than
-        // dropped, so the phone sees the same fingers the car does.
+        // dropped, so the phone sees the same fingers the car does. Unmappable, the touch still
+        // goes, so the phone's idea of which fingers are down never drifts from ours.
         val mapped = points.map {
-            PhoneMirror.letterbox(frameW, frameH, phone.x.toFloat(), phone.y.toFloat(), it.x, it.y, clamp = true)
-                ?: return
+            val at = phone?.let { size ->
+                PhoneMirror.letterbox(frameW, frameH, size.x.toFloat(), size.y.toFloat(), it.x, it.y, clamp = true)
+            }
+            TouchPoint(it.id, at?.first ?: 0f, at?.second ?: 0f)
         }
+        gesture.next(action, actionIndex, mapped).forEach(::post)
+    }
+
+    /**
+     * Android refuses every injected touch while it believes an earlier one is still down, and
+     * keeps believing it until the phone restarts (see [InjectedGesture]). Gearslip can't ask which
+     * fingers those are, so this cancels the likely sets, the ids cars count from: Android takes
+     * the one that matches and refuses the rest, which changes nothing.
+     */
+    private fun cancelLeftovers() {
+        for (count in 1..MAX_LEFTOVER_FINGERS) {
+            post(InjectedGesture.Event(MotionEvent.ACTION_CANCEL, 0, List(count) { TouchPoint(it, 0f, 0f) }))
+        }
+    }
+
+    /** One event onto the phone's screen; its points are already on the phone's coordinates. */
+    private fun post(event: InjectedGesture.Event) {
+        val points = event.points
+        val action = event.action
+        val actionIndex = event.actionIndex
         val properties = Array(points.size) { i ->
             MotionEvent.PointerProperties().apply {
                 id = points[i].id
@@ -118,8 +152,8 @@ internal class MirrorTouch(private val onFourFingers: () -> Unit) {
         }
         val coords = Array(points.size) { i ->
             MotionEvent.PointerCoords().apply {
-                x = mapped[i].first
-                y = mapped[i].second
+                x = points[i].x
+                y = points[i].y
                 pressure = 1f
                 size = 1f
             }
@@ -156,5 +190,8 @@ internal class MirrorTouch(private val onFourFingers: () -> Unit) {
     private companion object {
         /** Fingers on the picture at once that leave screen sharing. */
         const val EXIT_FINGERS = 4
+
+        /** The most fingers [cancelLeftovers] looks for. */
+        const val MAX_LEFTOVER_FINGERS = 5
     }
 }
