@@ -9,6 +9,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.view.InputEvent
@@ -41,11 +42,15 @@ class ShellService() : IShellService.Stub() {
 
     private val displays = mutableMapOf<Int, VirtualDisplay>()
 
+    /** A screen wake lock for each phone-app display, see [keepAwake]. Guarded by [displays]. */
+    private val awake = mutableMapOf<Int, PowerManager.WakeLock>()
+
     override fun destroy() {
         stopAudio()
         stopGuidance()
         stopAlerts()
         displays.values.forEach { runCatching { it.release() } }
+        awake.values.forEach { runCatching { it.release() } }
         exitProcess(0)
     }
 
@@ -62,8 +67,13 @@ class ShellService() : IShellService.Stub() {
                 .apply { isAccessible = true }
                 .newInstance(ShellContext(base))
             val display = manager.createVirtualDisplay("gearslip-phone-app", width, height, densityDpi, surface, DISPLAY_FLAGS)
-            synchronized(displays) { displays[display.display.displayId] = display }
-            display.display.displayId
+            val id = display.display.displayId
+            val lock = keepAwake(base, id)
+            synchronized(displays) {
+                displays[id] = display
+                lock?.let { awake[id] = it }
+            }
+            id
         }.getOrElse {
             System.err.println("gearslip shell: createDisplay failed: $it")
             -1
@@ -128,7 +138,33 @@ class ShellService() : IShellService.Stub() {
     }
 
     override fun releaseDisplay(displayId: Int) {
-        synchronized(displays) { displays.remove(displayId) }?.let { runCatching { it.release() } }
+        val (display, lock) = synchronized(displays) { displays.remove(displayId) to awake.remove(displayId) }
+        runCatching { lock?.takeIf { it.isHeld }?.release() }
+        display?.let { runCatching { it.release() } }
+    }
+
+    /**
+     * Keeps a phone-app display awake while the phone's own screen is off. The display has a
+     * display group of its own, and Android gives each group its own power state with its own
+     * screen timeout: nothing on the phone counts as using it, so once the timeout ran out the
+     * display went to sleep along with the phone's screen and the car turned black. A screen wake
+     * lock bound to the display keeps only its group awake, so the phone's screen still turns off
+     * on time. The hidden overload with a display id came in Android 13; on Android 12 the
+     * display keeps the old behaviour. Android lets go of the lock if this process dies.
+     */
+    private fun keepAwake(base: Context, displayId: Int): PowerManager.WakeLock? = runCatching {
+        val power = base.getSystemService(PowerManager::class.java)
+        @Suppress("DEPRECATION") // the level an app holds to keep a screen on without a window
+        val level = PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+        val lock = PowerManager::class.java
+            .getMethod("newWakeLock", Int::class.javaPrimitiveType, String::class.java, Int::class.javaPrimitiveType)
+            .invoke(power, level, "gearslip:phone-app", displayId) as PowerManager.WakeLock
+        lock.setReferenceCounted(false)
+        lock.acquire()
+        lock
+    }.getOrElse {
+        System.err.println("gearslip shell: couldn't keep display $displayId awake: $it")
+        null
     }
 
     /**
