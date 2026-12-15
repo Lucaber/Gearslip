@@ -69,6 +69,7 @@ class ShellService() : IShellService.Stub() {
             val display = manager.createVirtualDisplay("gearslip-phone-app", width, height, densityDpi, surface, DISPLAY_FLAGS)
             val id = display.display.displayId
             val lock = keepAwake(base, id)
+            showKeyboardHere(id)
             synchronized(displays) {
                 displays[id] = display
                 lock?.let { awake[id] = it }
@@ -141,6 +142,27 @@ class ShellService() : IShellService.Stub() {
         val (display, lock) = synchronized(displays) { displays.remove(displayId) to awake.remove(displayId) }
         runCatching { lock?.takeIf { it.isHeld }?.release() }
         display?.let { runCatching { it.release() } }
+    }
+
+    /**
+     * Has the phone's keyboard open on a phone-app display instead of on the phone. Android only
+     * shows a keyboard on a display that also gets the launcher and system bars; any other display
+     * hands it to the phone's own screen, where nobody in the car sees it. The shell may change
+     * that one display's keyboard policy to local, the way scrcpy's new-display mode does.
+     */
+    private fun showKeyboardHere(displayId: Int) {
+        runCatching {
+            val binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java)
+                .invoke(null, "window")
+            val wm = Class.forName("android.view.IWindowManager\$Stub")
+                .getMethod("asInterface", android.os.IBinder::class.java)
+                .invoke(null, binder)
+            wm.javaClass.getMethod("setDisplayImePolicy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(wm, displayId, DISPLAY_IME_POLICY_LOCAL)
+        }.onFailure {
+            System.err.println("gearslip shell: couldn't put the keyboard on display $displayId: $it")
+        }
     }
 
     /**
@@ -456,6 +478,9 @@ class ShellService() : IShellService.Stub() {
             (1 shl 10) or (1 shl 11) or (1 shl 12) or (1 shl 13)
 
         const val ROOT_UID = 0
+
+        /** WindowManager.DISPLAY_IME_POLICY_LOCAL: the display shows its own keyboard. */
+        const val DISPLAY_IME_POLICY_LOCAL = 0
 
         /** A copy of the phone's display that secure windows may draw into. */
         const val MIRROR_FLAGS = DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE or
