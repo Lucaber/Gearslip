@@ -33,6 +33,16 @@ import app.seb3thehacker.gearslip.GearslipLog
 import app.seb3thehacker.gearslip.R
 import app.seb3thehacker.gearslip.shizuku.ShellBridge
 
+/**
+ * Whether the phone has been unlocked since the car connected. Once it has, phone apps open on
+ * the car without asking again, even with the phone locked, until the car disconnects.
+ * [app.seb3thehacker.gearslip.SessionStatus] clears it when a connection starts and ends.
+ */
+object PhoneUnlock {
+    @Volatile
+    var thisSession = false
+}
+
 /** What [CarApps.find] answers to for a phone app opened through Shizuku. */
 internal const val NATIVE_APP_PREFIX = "native:"
 
@@ -61,18 +71,25 @@ fun NativePhoneAppScreen(packageName: String) {
     // keep that from opening the phone to anyone in the car, an app only starts once the phone
     // itself has been unlocked. After that it stays, even when the phone locks again with its
     // screen off, as it does mid-drive.
+    // One unlock does for the whole car session: see [PhoneUnlock].
     val keyguard = remember { context.getSystemService(KeyguardManager::class.java) }
-    var locked by remember { mutableStateOf(keyguard?.isDeviceLocked == true) }
+    var locked by remember { mutableStateOf(!PhoneUnlock.thisSession && keyguard?.isDeviceLocked == true) }
     DisposableEffect(locked) {
-        if (!locked) return@DisposableEffect onDispose { }
+        if (!locked) {
+            PhoneUnlock.thisSession = true
+            return@DisposableEffect onDispose { }
+        }
         log.i("the phone is locked: waiting for an unlock before starting $packageName")
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (keyguard?.isDeviceLocked != true) locked = false
             }
         }
+        // Exported: SystemUI sends USER_PRESENT under its own uid, not the system's, and Android
+        // keeps a not-exported receiver from hearing it. Only the system may send this broadcast,
+        // so exporting lets nothing else in.
         ContextCompat.registerReceiver(
-            context, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED,
+            context, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED,
         )
         // Unlocked between the first check and the receiver being in place.
         if (keyguard?.isDeviceLocked != true) locked = false

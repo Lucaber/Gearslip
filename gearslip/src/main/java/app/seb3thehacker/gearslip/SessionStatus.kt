@@ -34,6 +34,7 @@ object SessionStatus {
 
     fun setRoute(route: Route) {
         this.route = route
+        app.seb3thehacker.gearslip.car.PhoneUnlock.thisSession = false
     }
 
     private val flow = MutableStateFlow(
@@ -67,6 +68,7 @@ object SessionStatus {
     /** Keeps an earlier failure visible: a rejection is followed by a disconnect every time. */
     fun disconnected() {
         app.seb3thehacker.gearslip.wireless.WirelessAuto.driveEnded()
+        app.seb3thehacker.gearslip.car.PhoneUnlock.thisSession = false
         if (flow.value.phase == Phase.FAILED) return
         flow.value = Snapshot(Phase.DISCONNECTED, "Disconnected", "The head unit is no longer connected.")
     }
