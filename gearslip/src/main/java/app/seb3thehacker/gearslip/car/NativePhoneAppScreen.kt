@@ -1,6 +1,11 @@
 package app.seb3thehacker.gearslip.car
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -23,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import app.seb3thehacker.gearslip.GearslipLog
 import app.seb3thehacker.gearslip.R
 import app.seb3thehacker.gearslip.shizuku.ShellBridge
@@ -49,6 +55,28 @@ fun NativePhoneAppScreen(packageName: String) {
     val log = remember { GearslipLog.tagged("phone-app") }
     val component = remember(packageName) {
         context.packageManager.getLaunchIntentForPackage(packageName)?.component?.flattenToString()
+    }
+
+    // The shell's display is always unlocked, so the phone's lock screen never reaches it. To
+    // keep that from opening the phone to anyone in the car, an app only starts once the phone
+    // itself has been unlocked. After that it stays, even when the phone locks again with its
+    // screen off, as it does mid-drive.
+    val keyguard = remember { context.getSystemService(KeyguardManager::class.java) }
+    var locked by remember { mutableStateOf(keyguard?.isDeviceLocked == true) }
+    DisposableEffect(locked) {
+        if (!locked) return@DisposableEffect onDispose { }
+        log.i("the phone is locked: waiting for an unlock before starting $packageName")
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (keyguard?.isDeviceLocked != true) locked = false
+            }
+        }
+        ContextCompat.registerReceiver(
+            context, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        // Unlocked between the first check and the receiver being in place.
+        if (keyguard?.isDeviceLocked != true) locked = false
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
     DisposableEffect(packageName) {
@@ -100,6 +128,14 @@ fun NativePhoneAppScreen(packageName: String) {
         if (component == null || failed) {
             Text(
                 stringResource(R.string.native_app_failed),
+                Modifier.align(Alignment.Center).padding(32.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            return@Box
+        }
+        if (locked) {
+            Text(
+                stringResource(R.string.native_app_unlock),
                 Modifier.align(Alignment.Center).padding(32.dp),
                 style = MaterialTheme.typography.titleMedium,
             )

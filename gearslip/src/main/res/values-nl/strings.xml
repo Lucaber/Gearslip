@@ -963,4 +963,5 @@
     <string name="cert_link_again">Opnieuw downloaden</string>
     <string name="cert_link_done">Gedownload en omgezet. Het wordt gebruikt vanaf de volgende verbinding.</string>
     <string name="cert_link_failed">Kon het niet gebruiken. %1$s</string>
+    <string name="native_app_unlock">Ontgrendel je telefoon om deze app op het scherm van de auto te openen.</string>
 </resources>

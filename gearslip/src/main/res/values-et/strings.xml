@@ -16,4 +16,5 @@
     <string name="settings_whats_new_sub">Loe GitHubist teavet %1$s versiooni kohta</string>
     <string name="settings_support">Toeta Gearslipi arendust</string>
     <string name="settings_support_footer">Gearslip on vaba ja tasuta tarkvara, milles pole reklaame ega jälitamist. Sinu rahaline tugi aitab arendajatel edasi tegutseda.</string>
+    <string name="native_app_unlock">Ava telefoni lukk, et see rakendus auto ekraanil avada.</string>
 </resources>

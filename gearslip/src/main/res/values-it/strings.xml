@@ -927,4 +927,5 @@
     <string name="choice_video_standard">Standard (fino a 1080p)</string>
     <string name="choice_video_high">Alta (massima, 60 fps)</string>
     <string name="car_touch_scale">Touch</string>
+    <string name="native_app_unlock">Sblocca il telefono per aprire questa app sullo schermo dell\'auto.</string>
 </resources>

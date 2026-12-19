@@ -983,4 +983,5 @@
     <string name="cert_link_again">Stáhnout znovu</string>
     <string name="cert_link_done">Staženo a převedeno. Použije se od dalšího připojení.</string>
     <string name="cert_link_failed">Nelze použít. %1$s</string>
+    <string name="native_app_unlock">Odemkněte telefon a aplikace se otevře na obrazovce auta.</string>
 </resources>

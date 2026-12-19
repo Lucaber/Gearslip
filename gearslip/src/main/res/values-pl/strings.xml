@@ -983,4 +983,5 @@
     <string name="cert_link_again">Pobierz ponownie</string>
     <string name="cert_link_done">Pobrano i przekształcono. Zostanie użyty od następnego połączenia.</string>
     <string name="cert_link_failed">Nie można go użyć. %1$s</string>
+    <string name="native_app_unlock">Odblokuj telefon, aby otworzyć tę aplikację na ekranie samochodu.</string>
 </resources>

@@ -939,6 +939,7 @@
     <string name="car_wallpaper_chosen">Antippen, um es zu ändern.</string>
     <string name="car_wallpaper_remove">Entfernen</string>
     <string name="native_app_failed">Die App konnte nicht auf dem Bildschirm des Autos geöffnet werden. Prüfe, ob Shizuku läuft, und probiere es noch einmal.</string>
+    <string name="native_app_unlock">Entsperre dein Handy, um diese App auf dem Bildschirm des Autos zu öffnen.</string>
     <string name="settings_shizuku">Shizuku</string>
     <string name="settings_shizuku_footer">Shizuku stattet Gearslip mit den Funktionen von adb aus, ohne dass ein Computer erforderlich ist. Dadurch fragt Android nicht mehr bei jeder Fahrt nach der Bildschirmfreigabe, und jede Smartphone-App lässt sich auf dem Bildschirm des Autos öffnen.</string>
     <string name="shizuku_set_up">Mit Shizuku einrichten</string>

@@ -963,4 +963,5 @@
     <string name="cert_link_again">Ladda ner igen</string>
     <string name="cert_link_done">Nedladdat och omgjort. Det används från nästa anslutning.</string>
     <string name="cert_link_failed">Det gick inte att använda. %1$s</string>
+    <string name="native_app_unlock">Lås upp telefonen för att öppna appen på bilens skärm.</string>
 </resources>

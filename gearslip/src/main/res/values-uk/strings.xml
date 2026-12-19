@@ -983,4 +983,5 @@
     <string name="cert_link_again">Завантажити знову</string>
     <string name="cert_link_done">Завантажено й перетворено. Використовуватиметься з наступного підключення.</string>
     <string name="cert_link_failed">Не вдалося використати. %1$s</string>
+    <string name="native_app_unlock">Розблокуйте телефон, щоб відкрити цей застосунок на екрані автомобіля.</string>
 </resources>

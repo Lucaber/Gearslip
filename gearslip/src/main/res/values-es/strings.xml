@@ -954,6 +954,7 @@
     <string name="car_wallpaper_chosen">Toca para cambiarla.</string>
     <string name="car_wallpaper_remove">Quitar</string>
     <string name="native_app_failed">Esta app no pudo abrirse en la pantalla del coche. Comprueba que Shizuku está en marcha y vuelve a intentarlo.</string>
+    <string name="native_app_unlock">Desbloquea el teléfono para abrir esta app en la pantalla del coche.</string>
     <string name="settings_shizuku">Shizuku</string>
     <string name="settings_shizuku_footer">Shizuku da a Gearslip los poderes de adb sin un ordenador. Con él, Android deja de pedir compartir la pantalla en cada viaje, y cualquier app del teléfono puede abrirse en la pantalla del coche.</string>
     <string name="shizuku_set_up">Configurar con Shizuku</string>

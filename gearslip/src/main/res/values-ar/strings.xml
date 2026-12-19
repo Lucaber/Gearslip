@@ -1003,4 +1003,5 @@
     <string name="cert_link_again">التنزيل مجددًا</string>
     <string name="cert_link_done">نُزّلت وحُوّلت. تُستخدم من الاتصال التالي.</string>
     <string name="cert_link_failed">تعذّر استخدامها. %1$s</string>
+    <string name="native_app_unlock">افتح قفل هاتفك لفتح هذا التطبيق على شاشة السيارة.</string>
 </resources>

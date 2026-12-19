@@ -896,5 +896,6 @@
     <string name="settings_language">Γλώσσα</string>
     <string name="settings_language_phone">Ίδια με το τηλέφωνο</string>
     <string name="player_next_chapter">Επόμενο κεφάλαιο</string>
+    <string name="native_app_unlock">Ξεκλείδωσε το τηλέφωνό σου για να ανοίξει αυτή η εφαρμογή στην οθόνη του αυτοκινήτου.</string>
 </resources>
 

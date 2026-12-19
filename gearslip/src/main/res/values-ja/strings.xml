@@ -953,4 +953,5 @@
     <string name="cert_link_again">もう一度ダウンロード</string>
     <string name="cert_link_done">ダウンロードして変換しました。次の接続から使われます。</string>
     <string name="cert_link_failed">使用できませんでした。%1$s</string>
+    <string name="native_app_unlock">車の画面でこのアプリを開くには、スマートフォンのロックを解除してください。</string>
 </resources>

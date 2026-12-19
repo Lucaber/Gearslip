@@ -983,4 +983,5 @@
     <string name="cert_link_again">Скачать снова</string>
     <string name="cert_link_done">Скачано и преобразовано. Будет использоваться со следующего подключения.</string>
     <string name="cert_link_failed">Не удалось использовать. %1$s</string>
+    <string name="native_app_unlock">Разблокируйте телефон, чтобы открыть это приложение на экране автомобиля.</string>
 </resources>

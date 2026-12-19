@@ -953,4 +953,5 @@
     <string name="cert_link_again">重新下载</string>
     <string name="cert_link_done">已下载并转换。将在下次连接时使用。</string>
     <string name="cert_link_failed">无法使用。%1$s</string>
+    <string name="native_app_unlock">解锁手机即可在车机屏幕上打开此应用。</string>
 </resources>

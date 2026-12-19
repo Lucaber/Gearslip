@@ -973,4 +973,5 @@
     <string name="cert_link_again">Baixar de novo</string>
     <string name="cert_link_done">Baixado e convertido. Será usado a partir da próxima conexão.</string>
     <string name="cert_link_failed">Não foi possível usar. %1$s</string>
+    <string name="native_app_unlock">Desbloqueie o celular para abrir este app na tela do carro.</string>
 </resources>

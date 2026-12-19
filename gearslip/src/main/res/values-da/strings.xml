@@ -470,4 +470,5 @@
     <string name="audio_keep_asking">Bliv ved med at spørge</string>
     <string name="audio_mic_title">Lyd i bilen har brug for mikrofon tilladelse</string>
     <string name="audio_open_settings">Åbn appindstillinger</string>
+    <string name="native_app_unlock">Lås din telefon op for at åbne denne app på bilens skærm.</string>
 </resources>

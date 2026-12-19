@@ -908,4 +908,5 @@
     <string name="works_with_gearslip">Fonctionne avec Gearslip</string>
     <string name="app_page_on_car">Gearslip l\'affiche sur l’écran de la voiture.</string>
     <string name="app_page_get_hint">Installez-le, et Gearslip l\'affiche sur l’écran de la voiture.</string>
+    <string name="native_app_unlock">Déverrouillez votre téléphone pour ouvrir cette application sur l\'écran de la voiture.</string>
 </resources>
