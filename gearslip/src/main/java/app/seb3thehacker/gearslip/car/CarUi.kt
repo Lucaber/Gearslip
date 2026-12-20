@@ -352,20 +352,26 @@ fun CarUi() {
                                         translationY = (1f - enter.value) * 16.dp.toPx()
                                     },
                                 ) {
-                                    when (shown) {
-                                        CarScreen.Home -> Unit
-                                        CarScreen.Apps -> CarLauncher()
-                                        CarScreen.Media -> CompositionLocalProvider(
-                                            LocalNavBarInset provides if (!keyboardVisible && !fullscreen) NAV_BAR_HEIGHT else 0.dp,
-                                        ) { mediaApp?.let { MediaScreen(it) { navigator.back() } } }
-                                        CarScreen.Browse -> BrowseAppScreen(navigator)
-                                        CarScreen.Settings -> CarSettingsScreen()
-                                        CarScreen.Dashboard -> CarDashboardScreen()
-                                        CarScreen.Weather -> WeatherScreen()
-                                        CarScreen.VehicleData -> VehicleDataScreen()
-                                        is CarScreen.Notifications -> NotificationsScreen(shown.replyTo)
-                                        is CarScreen.Messages -> MessagesScreen(shown.packageName)
-                                        is CarScreen.App -> DrivingLockedApp(shown.id) { CarApps.find(shown.id)?.content?.invoke() }
+                                    // One composition per screen. Without the key, going from one
+                                    // screen to another of the same kind (two phone apps through
+                                    // Shizuku, two message threads) kept the first one's state, and
+                                    // with it the first phone app's surface and released display.
+                                    androidx.compose.runtime.key(shown) {
+                                        when (shown) {
+                                            CarScreen.Home -> Unit
+                                            CarScreen.Apps -> CarLauncher()
+                                            CarScreen.Media -> CompositionLocalProvider(
+                                                LocalNavBarInset provides if (!keyboardVisible && !fullscreen) NAV_BAR_HEIGHT else 0.dp,
+                                            ) { mediaApp?.let { MediaScreen(it) { navigator.back() } } }
+                                            CarScreen.Browse -> BrowseAppScreen(navigator)
+                                            CarScreen.Settings -> CarSettingsScreen()
+                                            CarScreen.Dashboard -> CarDashboardScreen()
+                                            CarScreen.Weather -> WeatherScreen()
+                                            CarScreen.VehicleData -> VehicleDataScreen()
+                                            is CarScreen.Notifications -> NotificationsScreen(shown.replyTo)
+                                            is CarScreen.Messages -> MessagesScreen(shown.packageName)
+                                            is CarScreen.App -> DrivingLockedApp(shown.id) { CarApps.find(shown.id)?.content?.invoke() }
+                                        }
                                     }
                                 }
                             }
